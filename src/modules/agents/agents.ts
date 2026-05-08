@@ -1,0 +1,28 @@
+import type { AgentResult } from "@/modules/core/types";
+
+const mvpMessage = "Not implemented in MVP. Requires RAG/LLM integration.";
+
+export interface ResearchAgent<TInput, TOutput> {
+  name: string;
+  run(input: TInput): Promise<AgentResult<TOutput>>;
+}
+
+class MvpAgent<TInput, TOutput> implements ResearchAgent<TInput, TOutput> {
+  constructor(public name: string) {}
+
+  async run(input: TInput): Promise<AgentResult<TOutput>> {
+    void input;
+    return {
+      agentName: this.name,
+      status: "not_implemented",
+      message: mvpMessage,
+      data: null
+    };
+  }
+}
+
+export const LiteratureAgent = new MvpAgent<unknown, unknown>("LiteratureAgent");
+export const EvidenceAgent = new MvpAgent<unknown, unknown>("EvidenceAgent");
+export const DraftingAgent = new MvpAgent<unknown, unknown>("DraftingAgent");
+export const IntegrityAgent = new MvpAgent<unknown, unknown>("IntegrityAgent");
+export const JournalComplianceAgent = new MvpAgent<unknown, unknown>("JournalComplianceAgent");

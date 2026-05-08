@@ -1,0 +1,20 @@
+import { AppShell } from "@/components/layout/app-shell";
+import { SafetyBanner } from "@/components/safety-banner";
+import { Badge } from "@/components/ui/badge";
+import { NewProjectForm } from "./new-project-form";
+
+export default function NewProjectPage() {
+  return (
+    <AppShell>
+      <SafetyBanner />
+      <main className="mx-auto max-w-4xl px-6 py-10">
+        <Badge tone="info">New manuscript project</Badge>
+        <h1 className="mt-3 text-3xl font-semibold">Create a traceable manuscript workspace</h1>
+        <p className="mt-2 text-slate-600">This MVP captures project metadata and validates required fields. Database persistence is prepared for Supabase.</p>
+        <div className="mt-8">
+          <NewProjectForm />
+        </div>
+      </main>
+    </AppShell>
+  );
+}
