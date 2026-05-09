@@ -1,4 +1,4 @@
-import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidencePassportStatus, IntegrityCategory, IntegrityIssue, IntegrityReviewResult, IssueSeverity, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ManuscriptSection, ProjectStatus, RagRun, RagRunStatus, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidencePassportStatus, IntegrityCategory, IntegrityIssue, IntegrityReviewResult, IssueSeverity, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ManuscriptSection, ProjectStatus, RagRun, RagRunStatus, ReviewerRiskCategory, ReviewerRiskItem, ReviewerRiskSimulationResult, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 
 type ProjectRow = {
   id: string;
@@ -173,6 +173,19 @@ type AiDisclosureRow = {
   warnings?: string[] | null;
   created_at: string;
   updated_at: string;
+};
+
+type ReviewerRiskSimulationRow = {
+  id: string;
+  user_id?: string | null;
+  project_id: string;
+  review_type?: string | null;
+  reviewer_readiness_score?: number | null;
+  score_explanation?: string | null;
+  risks?: unknown;
+  severity_summary?: Partial<Record<IssueSeverity, number>> | null;
+  category_summary?: Partial<Record<ReviewerRiskCategory, number>> | null;
+  created_at: string;
 };
 
 export function mapProject(row: ProjectRow): ManuscriptProject {
@@ -460,12 +473,79 @@ export function mapEvidencePassport(row: EvidencePassportRow): EvidencePassport 
   };
 }
 
+export function mapReviewerRiskSimulation(row: ReviewerRiskSimulationRow): ReviewerRiskSimulationResult {
+  const risks = Array.isArray(row.risks) ? row.risks.map(mapReviewerRiskFromJson) : [];
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    userId: row.user_id ?? undefined,
+    reviewType: "MVP deterministic reviewer risk simulation",
+    score: row.reviewer_readiness_score ?? 0,
+    scoreExplanation: row.score_explanation ?? "",
+    risks,
+    severitySummary: normalizeSeveritySummary(row.severity_summary),
+    categorySummary: normalizeReviewerRiskCategorySummary(row.category_summary),
+    createdAt: row.created_at
+  };
+}
+
 function normalizeAiDisclosureStatus(value?: string | null): AiDisclosureStatus {
   if (value === "Not Started" || value === "Drafted" || value === "Needs Review" || value === "Approved") {
     return value;
   }
 
   return "Not Started";
+}
+
+function mapReviewerRiskFromJson(value: unknown): ReviewerRiskItem {
+  const row = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  return {
+    id: String(row.id ?? crypto.randomUUID()),
+    riskTitle: String(row.riskTitle ?? row.risk_title ?? "Reviewer risk"),
+    category: normalizeReviewerRiskCategory(typeof row.category === "string" ? row.category : undefined),
+    severity: normalizeSeverity(typeof row.severity === "string" ? row.severity : undefined),
+    explanation: String(row.explanation ?? ""),
+    evidenceBasis: String(row.evidenceBasis ?? row.evidence_basis ?? ""),
+    recommendedAuthorAction: String(row.recommendedAuthorAction ?? row.recommended_author_action ?? ""),
+    relatedSectionOrEvidenceId: typeof row.relatedSectionOrEvidenceId === "string" ? row.relatedSectionOrEvidenceId : undefined
+  };
+}
+
+function normalizeReviewerRiskCategory(value?: string | null): ReviewerRiskCategory {
+  if (
+    value === "Novelty risk"
+    || value === "Evidence support risk"
+    || value === "Citation coverage risk"
+    || value === "Methods/reproducibility risk"
+    || value === "Journal fit risk"
+    || value === "Ethics/compliance risk"
+    || value === "AI disclosure risk"
+    || value === "Data availability risk"
+    || value === "Overclaiming risk"
+    || value === "Weak discussion/limitations risk"
+    || value === "Reviewer 2 challenge risk"
+  ) {
+    return value;
+  }
+
+  return "Reviewer 2 challenge risk";
+}
+
+function normalizeReviewerRiskCategorySummary(value: unknown): Record<ReviewerRiskCategory, number> {
+  const row = value && typeof value === "object" ? value as Partial<Record<ReviewerRiskCategory, number>> : {};
+  return {
+    "Novelty risk": Number(row["Novelty risk"] ?? 0),
+    "Evidence support risk": Number(row["Evidence support risk"] ?? 0),
+    "Citation coverage risk": Number(row["Citation coverage risk"] ?? 0),
+    "Methods/reproducibility risk": Number(row["Methods/reproducibility risk"] ?? 0),
+    "Journal fit risk": Number(row["Journal fit risk"] ?? 0),
+    "Ethics/compliance risk": Number(row["Ethics/compliance risk"] ?? 0),
+    "AI disclosure risk": Number(row["AI disclosure risk"] ?? 0),
+    "Data availability risk": Number(row["Data availability risk"] ?? 0),
+    "Overclaiming risk": Number(row["Overclaiming risk"] ?? 0),
+    "Weak discussion/limitations risk": Number(row["Weak discussion/limitations risk"] ?? 0),
+    "Reviewer 2 challenge risk": Number(row["Reviewer 2 challenge risk"] ?? 0)
+  };
 }
 
 function normalizeAiDisclosureAnswers(value?: Partial<AiDisclosureAnswers> | null): AiDisclosureAnswers {

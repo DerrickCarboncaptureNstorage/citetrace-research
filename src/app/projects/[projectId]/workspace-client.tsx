@@ -31,7 +31,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Notice } from "@/components/ui/notice";
 import { formatDate } from "@/lib/utils";
-import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityCategory, IntegrityReviewResult, IssueSeverity, JournalComplianceReview, ManuscriptProject, RagPipelineStatus, ResearchIntegrityExportPack, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityCategory, IntegrityReviewResult, IssueSeverity, JournalComplianceReview, ManuscriptProject, RagPipelineStatus, ResearchIntegrityExportPack, ReviewerRiskCategory, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 import { runEvidenceAgent, proposalToEvidenceItem, validateEvidenceProposal } from "@/modules/agents/evidence-agent";
 import { runIntegrityAgentReview } from "@/modules/integrity/integrity-checker";
 import { defaultAiDisclosureAnswers, deriveAiDisclosureStatus, generateAiUseDisclosureStatement, getAiUseLabels } from "@/modules/disclosure/ai-disclosure";
@@ -40,9 +40,9 @@ import { getResearchFieldProfile } from "@/modules/fields/profiles";
 import { buildJournalChecklist } from "@/modules/journals/checklist";
 import { journalProfiles } from "@/modules/journals/profiles";
 import type { JournalProfile } from "@/modules/core/types";
-import { appendAuditLogAction, generateEmbeddingsForProjectAction, generateEmbeddingsForSourceAction, generateEvidencePassportAction, ingestSourceFileAction, runIntegrityReviewAction, runJournalComplianceReviewAction, runRetrievalQueryAction, saveAiDisclosureAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction, updateComplianceIssueStatusAction } from "@/modules/persistence/actions";
+import { appendAuditLogAction, generateEmbeddingsForProjectAction, generateEmbeddingsForSourceAction, generateEvidencePassportAction, ingestSourceFileAction, runIntegrityReviewAction, runJournalComplianceReviewAction, runRetrievalQueryAction, runReviewerRiskSimulationAction, saveAiDisclosureAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction, updateComplianceIssueStatusAction } from "@/modules/persistence/actions";
 
-const tabs = ["Overview", "Source Library", "RAG Pipeline", "Evidence Agent", "AI Disclosure", "Journal Compliance", "Journal Checklist", "Evidence Matrix", "Manuscript Sections", "Integrity Review", "Evidence Passport", "Export Pack", "Audit Log"] as const;
+const tabs = ["Overview", "Source Library", "RAG Pipeline", "Evidence Agent", "AI Disclosure", "Journal Compliance", "Journal Checklist", "Evidence Matrix", "Manuscript Sections", "Integrity Review", "Reviewer Risk", "Evidence Passport", "Export Pack", "Audit Log"] as const;
 type Tab = (typeof tabs)[number];
 
 const tabIcons: Record<Tab, React.ComponentType<{ className?: string }>> = {
@@ -56,6 +56,7 @@ const tabIcons: Record<Tab, React.ComponentType<{ className?: string }>> = {
   "Evidence Matrix": TableProperties,
   "Manuscript Sections": FileText,
   "Integrity Review": ShieldCheck,
+  "Reviewer Risk": AlertTriangle,
   "Evidence Passport": FileArchive,
   "Export Pack": FileDown,
   "Audit Log": History
@@ -74,6 +75,7 @@ export function WorkspaceClient({
   initialComplianceReview,
   initialAiDisclosure,
   initialIntegrityReview,
+  initialReviewerRiskSimulation,
   initialEvidencePassport,
   initialRagPipelineStatus,
   persistenceMode,
@@ -89,6 +91,7 @@ export function WorkspaceClient({
   initialComplianceReview?: JournalComplianceReview;
   initialAiDisclosure?: AiUseDisclosureRecord;
   initialIntegrityReview?: IntegrityReviewResult;
+  initialReviewerRiskSimulation?: ReviewerRiskSimulationResult;
   initialEvidencePassport?: EvidencePassport;
   initialRagPipelineStatus: RagPipelineStatus;
   persistenceMode: PersistenceMode;
@@ -108,6 +111,7 @@ export function WorkspaceClient({
   const [complianceReview, setComplianceReview] = useState<JournalComplianceReview | undefined>(initialComplianceReview);
   const [aiDisclosure, setAiDisclosure] = useState<AiUseDisclosureRecord | undefined>(initialAiDisclosure);
   const [evidencePassport, setEvidencePassport] = useState<EvidencePassport | undefined>(initialEvidencePassport);
+  const [reviewerRiskSimulation, setReviewerRiskSimulation] = useState<ReviewerRiskSimulationResult | undefined>(initialReviewerRiskSimulation);
   const [exportPack, setExportPack] = useState<ResearchIntegrityExportPack | undefined>();
   const [integrityReview, setIntegrityReview] = useState<IntegrityReviewResult>(() => initialIntegrityReview ?? runIntegrityAgentReview({
     projectId: project.id,
@@ -355,6 +359,27 @@ export function WorkspaceClient({
     });
   };
 
+  const runReviewerRisk = () => {
+    startTransition(async () => {
+      const result = await runReviewerRiskSimulationAction({
+        project,
+        sections,
+        evidenceItems,
+        sourceDocuments,
+        evidencePassport,
+        aiDisclosure,
+        complianceReview,
+        integrityReview,
+        auditEvents
+      });
+      setStatusMessage(result.message);
+      if (result.data) {
+        setReviewerRiskSimulation(result.data);
+        addAudit("reviewer risk simulation generated", `Reviewer Risk Simulation generated with score ${result.data.score}/100 and ${result.data.risks.length} risks.`, false);
+      }
+    });
+  };
+
   const previewExportPack = () => {
     const pack = generateResearchIntegrityExportPack({
       project,
@@ -440,6 +465,7 @@ export function WorkspaceClient({
         {activeTab === "Evidence Matrix" ? <EvidenceMatrix items={evidenceItems} setItems={setEvidenceItems} onAudit={addAudit} onSave={saveEvidence} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
         {activeTab === "Manuscript Sections" ? <SectionEditor sections={sections} setSections={setSections} onAudit={addAudit} onSave={saveSections} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
         {activeTab === "Integrity Review" ? <IntegrityReview review={integrityReview} onRun={runIntegrityReview} isPending={isPending} /> : null}
+        {activeTab === "Reviewer Risk" ? <ReviewerRiskPanel review={reviewerRiskSimulation} onRun={runReviewerRisk} isPending={isPending} /> : null}
         {activeTab === "Evidence Passport" ? <EvidencePassportPanel passport={evidencePassport} onGenerate={generatePassport} isPending={isPending} /> : null}
         {activeTab === "Export Pack" ? <ExportPackPanel pack={exportPack} onPreview={previewExportPack} onPrint={printExportPack} onCopy={copyExportPackSummary} /> : null}
         {activeTab === "Audit Log" ? <AuditLog events={auditEvents} /> : null}
@@ -1812,6 +1838,140 @@ function IntegrityReview({ review, onRun, isPending }: { review: IntegrityReview
                 </div>
               ))}
             </div>
+          )}
+        </CardBody>
+      </Card>
+    </div>
+  );
+}
+
+function ReviewerRiskPanel({ review, onRun, isPending }: { review?: ReviewerRiskSimulationResult; onRun: () => void; isPending: boolean }) {
+  const [severityFilter, setSeverityFilter] = useState<IssueSeverity | "All">("All");
+  const [categoryFilter, setCategoryFilter] = useState<ReviewerRiskCategory | "All">("All");
+  const categories: Array<ReviewerRiskCategory | "All"> = ["All", "Novelty risk", "Evidence support risk", "Citation coverage risk", "Methods/reproducibility risk", "Journal fit risk", "Ethics/compliance risk", "AI disclosure risk", "Data availability risk", "Overclaiming risk", "Weak discussion/limitations risk", "Reviewer 2 challenge risk"];
+  const risks = review?.risks.filter((risk) => (
+    (severityFilter === "All" || risk.severity === severityFilter)
+    && (categoryFilter === "All" || risk.category === categoryFilter)
+  )) ?? [];
+
+  return (
+    <div className="grid gap-5">
+      <Notice title="Not a publication guarantee" tone="warning">
+        Reviewer-readiness is deterministic MVP guidance only. It is not a peer-review prediction, reviewer simulation, journal acceptance estimate, or publication guarantee.
+      </Notice>
+      <Notice title="Author judgement required" tone="safety">
+        These observations are rule-based checks from existing project data. Authors must decide which risks are relevant and verify journal, source, ethics, and disclosure requirements.
+      </Notice>
+
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h2 className="flex items-center gap-2 text-xl font-semibold"><AlertTriangle className="h-5 w-5 text-mineral" /> Reviewer Risk Simulation</h2>
+              <p className="mt-1 text-sm text-slate-600">Deterministic risk observations across novelty, evidence, citations, methods, journal fit, compliance, AI disclosure, data availability, overclaiming, limitations, and reviewer challenge risk.</p>
+            </div>
+            <Button type="button" onClick={onRun} disabled={isPending} className="w-full sm:w-auto">
+              <AlertTriangle className="h-4 w-4" />
+              {isPending ? "Reviewing..." : "Run reviewer risk simulation"}
+            </Button>
+          </div>
+        </CardHeader>
+        <CardBody>
+          {review ? (
+            <div className="grid gap-4 lg:grid-cols-[220px_1fr]">
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-5 text-center">
+                <p className="text-sm font-medium text-slate-500">Reviewer-readiness score</p>
+                <p className={`mt-3 text-5xl font-semibold ${review.score < 50 ? "text-red-700" : review.score < 80 ? "text-amber-700" : "text-emerald-700"}`}>{review.score}</p>
+                <p className="mt-1 text-sm text-slate-500">out of 100</p>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-white p-5">
+                <h3 className="font-semibold text-ink">Score explanation</h3>
+                <p className="mt-2 text-sm leading-6 text-slate-600">{review.scoreExplanation}</p>
+                <p className="mt-3 text-xs text-slate-500">Last run {formatDate(review.createdAt)}</p>
+              </div>
+            </div>
+          ) : (
+            <EmptyState title="No reviewer-risk simulation yet" description="Run the deterministic simulation after adding evidence, sections, disclosure, compliance, and integrity review data." />
+          )}
+
+          <div className="mt-5 grid gap-3 sm:grid-cols-4">
+            <SeverityMetric label="Critical" value={review?.severitySummary.Critical ?? 0} tone="danger" />
+            <SeverityMetric label="High" value={review?.severitySummary.High ?? 0} tone="danger" />
+            <SeverityMetric label="Medium" value={review?.severitySummary.Medium ?? 0} tone="warn" />
+            <SeverityMetric label="Low" value={review?.severitySummary.Low ?? 0} tone="neutral" />
+          </div>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Risk filters</h2>
+        </CardHeader>
+        <CardBody>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Severity">
+              <select className={inputClass} value={severityFilter} onChange={(event) => setSeverityFilter(event.target.value as IssueSeverity | "All")}>
+                {["All", "Critical", "High", "Medium", "Low"].map((value) => <option key={value}>{value}</option>)}
+              </select>
+            </Field>
+            <Field label="Category">
+              <select className={inputClass} value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value as ReviewerRiskCategory | "All")}>
+                {categories.map((value) => <option key={value}>{value}</option>)}
+              </select>
+            </Field>
+          </div>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Reviewer-risk observations</h2>
+          <p className="mt-1 text-sm text-slate-600">Each item is based only on existing project data and deterministic MVP rules. No reviewer comments are invented.</p>
+        </CardHeader>
+        <CardBody>
+          {risks.length === 0 ? (
+            <EmptyState title="No matching reviewer-risk observations" description={review ? "Adjust filters or rerun after project updates." : "Run the simulation to generate deterministic reviewer-risk observations."} />
+          ) : (
+            <div className="grid gap-3">
+              {risks.map((risk) => (
+                <div key={risk.id} className="rounded-md border border-slate-200 p-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                      <h3 className="font-semibold text-ink">{risk.riskTitle}</h3>
+                      <p className="mt-1 text-sm leading-6 text-slate-600">{risk.explanation}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-2 sm:justify-end">
+                      <Badge tone={risk.severity === "Critical" || risk.severity === "High" ? "danger" : risk.severity === "Medium" ? "warn" : "neutral"}>{risk.severity}</Badge>
+                      <Badge tone="info">{risk.category}</Badge>
+                    </div>
+                  </div>
+                  <div className="mt-3 grid gap-3 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
+                    <div><strong className="text-ink">Evidence basis:</strong> {risk.evidenceBasis}</div>
+                    <div><strong className="text-ink">Recommended author action:</strong> {risk.recommendedAuthorAction}</div>
+                    {risk.relatedSectionOrEvidenceId ? <div><strong className="text-ink">Related item:</strong> {risk.relatedSectionOrEvidenceId}</div> : null}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Recommended action list</h2>
+        </CardHeader>
+        <CardBody>
+          {review && review.risks.length > 0 ? (
+            <ol className="grid list-decimal gap-2 pl-5 text-sm leading-6 text-slate-700">
+              {review.risks
+                .filter((risk) => risk.severity === "Critical" || risk.severity === "High")
+                .concat(review.risks.filter((risk) => risk.severity === "Medium").slice(0, 5))
+                .slice(0, 10)
+                .map((risk) => <li key={`action-${risk.id}`}>{risk.recommendedAuthorAction}</li>)}
+            </ol>
+          ) : (
+            <EmptyState title="No recommended actions yet" description="Run the simulation to build a prioritized action list." />
           )}
         </CardBody>
       </Card>

@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityReviewResult, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
+import type { AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityReviewResult, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { journalProfiles } from "@/modules/journals/profiles";
 import { getResearchFieldProfile } from "@/modules/fields/profiles";
@@ -11,10 +11,11 @@ import { runJournalComplianceAgent } from "@/modules/agents/journal-compliance-a
 import { runIntegrityAgentReview } from "@/modules/integrity/integrity-checker";
 import { generateEvidencePassport } from "@/modules/passport/evidence-passport";
 import { generateAiUseDisclosureStatement } from "@/modules/disclosure/ai-disclosure";
+import { runReviewerRiskSimulation } from "@/modules/reviewer-risk/reviewer-risk";
 import { MvpChunkingService, MvpMetadataExtractionService, MvpTextExtractionService, inferSourceType } from "@/modules/rag/ingestion";
 import { MockEmbeddingProvider, getDefaultEmbeddingProvider } from "@/modules/rag/embeddings";
 import { SupabaseRetrievalService, buildContextPacket, deterministicVectorSearch, keywordFallbackSearch } from "@/modules/rag/retrieval";
-import { mapAiDisclosure, mapDocumentChunk, mapEvidencePassport, mapIntegrityReview, mapJournalComplianceIssue, mapJournalComplianceReview, mapProject, mapSourceDocument } from "./mappers";
+import { mapAiDisclosure, mapDocumentChunk, mapEvidencePassport, mapIntegrityReview, mapJournalComplianceIssue, mapJournalComplianceReview, mapProject, mapReviewerRiskSimulation, mapSourceDocument } from "./mappers";
 
 type PersistenceActionResult<T = unknown> = {
   ok: boolean;
@@ -70,6 +71,18 @@ type EvidencePassportActionInput = {
 
 type SaveAiDisclosureInput = AiUseDisclosureRecord & {
   auditAction?: "disclosure questionnaire completed" | "disclosure draft generated" | "disclosure approved" | "disclosure updated";
+};
+
+type ReviewerRiskSimulationActionInput = {
+  project: ManuscriptProject;
+  sections: ManuscriptSection[];
+  evidenceItems: EvidenceItem[];
+  sourceDocuments: SourceDocument[];
+  evidencePassport?: EvidencePassport;
+  aiDisclosure?: AiUseDisclosureRecord;
+  complianceReview?: JournalComplianceReview;
+  integrityReview?: IntegrityReviewResult;
+  auditEvents: AuditLogEvent[];
 };
 
 async function requireSupabaseUser() {
@@ -720,6 +733,47 @@ export async function saveAiDisclosureAction(input: SaveAiDisclosureInput): Prom
     mode: "supabase",
     data: mapAiDisclosure(data),
     message: "AI-use disclosure saved to Supabase."
+  };
+}
+
+export async function runReviewerRiskSimulationAction(input: ReviewerRiskSimulationActionInput): Promise<PersistenceActionResult<ReviewerRiskSimulationResult>> {
+  const review = runReviewerRiskSimulation({
+    ...input,
+    researchFieldProfile: getResearchFieldProfile(input.project.researchField)
+  });
+  const { supabase, userId, message } = await requireSupabaseUser();
+  if (!supabase || !userId) {
+    return { ok: true, mode: "mock", data: review, message: `Reviewer Risk Simulation generated locally. ${message}` };
+  }
+
+  const { data, error } = await supabase
+    .from("reviewer_risk_simulations")
+    .insert({
+      id: review.id,
+      user_id: userId,
+      project_id: input.project.id,
+      review_type: review.reviewType,
+      reviewer_readiness_score: review.score,
+      score_explanation: review.scoreExplanation,
+      risks: review.risks,
+      severity_summary: review.severitySummary,
+      category_summary: review.categorySummary
+    })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    return { ok: false, mode: "supabase", message: `Reviewer risk simulation save failed: ${error?.message ?? "No row returned"}` };
+  }
+
+  await appendAuditLog(input.project.id, "reviewer risk simulation generated", `Reviewer Risk Simulation generated with score ${review.score}/100 and ${review.risks.length} risks.`, userId);
+  revalidatePath(`/projects/${input.project.id}`);
+
+  return {
+    ok: true,
+    mode: "supabase",
+    data: mapReviewerRiskSimulation(data),
+    message: `Reviewer Risk Simulation generated with score ${review.score}/100.`
   };
 }
 

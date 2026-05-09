@@ -16,6 +16,18 @@ export type EmbeddingStatus = "Not started" | "Pending" | "Embedded" | "Failed" 
 export type EvidencePassportStatus = "Complete" | "Needs Review" | "High Risk" | "Missing Evidence";
 export type EvidencePassportAudience = "Supervisor review" | "Co-author review" | "Journal preparation" | "Research integrity audit";
 export type AiDisclosureStatus = "Not Started" | "Drafted" | "Needs Review" | "Approved";
+export type ReviewerRiskCategory =
+  | "Novelty risk"
+  | "Evidence support risk"
+  | "Citation coverage risk"
+  | "Methods/reproducibility risk"
+  | "Journal fit risk"
+  | "Ethics/compliance risk"
+  | "AI disclosure risk"
+  | "Data availability risk"
+  | "Overclaiming risk"
+  | "Weak discussion/limitations risk"
+  | "Reviewer 2 challenge risk";
 
 export type JournalProfile = {
   id: string;
@@ -219,6 +231,30 @@ export type ExportPackRisk = {
   category: "Evidence" | "Source Library" | "Journal Compliance" | "Responsible AI" | "Integrity Review" | "Audit";
   title: string;
   recommendedAction: string;
+};
+
+export type ReviewerRiskItem = {
+  id: string;
+  riskTitle: string;
+  category: ReviewerRiskCategory;
+  severity: IssueSeverity;
+  explanation: string;
+  evidenceBasis: string;
+  recommendedAuthorAction: string;
+  relatedSectionOrEvidenceId?: string;
+};
+
+export type ReviewerRiskSimulationResult = {
+  id: string;
+  projectId: string;
+  userId?: string;
+  reviewType: "MVP deterministic reviewer risk simulation";
+  score: number;
+  scoreExplanation: string;
+  risks: ReviewerRiskItem[];
+  severitySummary: Record<IssueSeverity, number>;
+  categorySummary: Record<ReviewerRiskCategory, number>;
+  createdAt: string;
 };
 
 export type SourceDocument = {

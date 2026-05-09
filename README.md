@@ -76,6 +76,7 @@ supabase/migrations/0008_journal_compliance_reviews.sql
 supabase/migrations/0009_integrity_agent_upgrade.sql
 supabase/migrations/0010_evidence_passports.sql
 supabase/migrations/0011_ai_use_disclosures.sql
+supabase/migrations/0012_reviewer_risk_simulations.sql
 ```
 
 The schema is RLS-ready. User-owned tables include `user_id` fields and policies that scope access to `auth.uid()`.
@@ -101,6 +102,7 @@ RLS assumptions:
 - `rag_runs.user_id = auth.uid()`
 - `evidence_passports.user_id = auth.uid()`
 - `ai_use_disclosures.user_id = auth.uid()`
+- `reviewer_risk_simulations.user_id = auth.uid()`
 - project route handlers and server actions always use the authenticated user from the Supabase session
 
 ## Source Library And RAG Foundation
@@ -249,6 +251,18 @@ Phase 13 adds a project-level Research Integrity Export Pack:
 
 The export pack does not generate manuscript claims, invent citations, infer journal rules, or create research content. Browser print is used for PDF output; complex DOCX/PDF generation is intentionally deferred.
 
+## Reviewer Risk Simulation
+
+Phase 14 adds deterministic reviewer-risk guidance:
+
+- Reviewer Risk workspace tab with summary cards, category/severity filters, reviewer-readiness score, and recommended action list
+- rule-based observations across novelty, evidence support, citation coverage, methods/reproducibility, journal fit, ethics/compliance, AI disclosure, data availability, overclaiming, discussion/limitations, and Reviewer 2 challenge risk
+- each risk includes severity, explanation, evidence basis from existing project data, recommended author action, and related section/evidence id where available
+- Supabase persistence through `reviewer_risk_simulations` when authenticated, with safe demo fallback when Supabase is not configured
+- audit event when reviewer-risk simulation is generated
+
+Reviewer-risk results are deterministic MVP guidance only. They are not invented reviewer comments, peer-review predictions, journal acceptance estimates, or publication guarantees.
+
 ## Research Field Profiles
 
 ScholaSeal is designed for researchers across disciplines, including STEM, medicine, social sciences, humanities, business, engineering, environmental research, computer science, and earth sciences. CCUS, geoscience, and energy-transition projects remain useful examples, but the product is not limited to those domains.
@@ -281,6 +295,7 @@ src/modules/fields          Research field profile data
 src/modules/disclosure      AI-use disclosure questionnaire and statement generation
 src/modules/export-pack     Research Integrity Export Pack generation logic
 src/modules/passport        Evidence Passport generation logic
+src/modules/reviewer-risk   Deterministic reviewer-risk rule evaluation
 src/modules/persistence     Typed Supabase repositories, mappers, and server actions
 src/modules/projects        Mock fallback project data and form schemas
 src/modules/rag             Typed ingestion and retrieval interfaces
@@ -295,7 +310,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Dashboard with Supabase-backed project loading and demo fallback
 - Validated new project form with research field profile selection and authenticated Supabase persistence
 - Journal profile templates for Elsevier-style, Springer Nature-style, and generic academic journals
-- Project workspace with Overview, Source Library, RAG Pipeline, Evidence Agent, AI Disclosure, Journal Compliance, Journal Checklist, Evidence Matrix, Manuscript Sections, Integrity Review, Evidence Passport, Export Pack, and Audit Log
+- Project workspace with Overview, Source Library, RAG Pipeline, Evidence Agent, AI Disclosure, Journal Compliance, Journal Checklist, Evidence Matrix, Manuscript Sections, Integrity Review, Reviewer Risk, Evidence Passport, Export Pack, and Audit Log
 - Editable evidence matrix with authenticated Supabase save action and local fallback when env vars are absent
 - Editable section-based manuscript editor with authenticated Supabase save action and local fallback when env vars are absent
 - Source Library tab with manual source metadata, real text/CSV/Markdown ingestion, PDF registration boundary, and chunk viewer
@@ -307,6 +322,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Integrity Agent review with deterministic score, categorized findings, filters, and Supabase persistence
 - Evidence Passport panel with claim-to-source traceability, deterministic audit indicators, review-audience views, and Supabase persistence
 - Research Integrity Export Pack with print-ready HTML, browser print/save-as-PDF support, clipboard summary, and deterministic unresolved risk summary
+- Reviewer Risk Simulation with deterministic reviewer-readiness score, filters, risk observations, and Supabase persistence
 - Starter research field profiles for field-aware evidence and manuscript review setup
 - Deterministic integrity review that flags unsupported evidence, missing identifiers, weak evidence, empty sections, missing required statements, missing checklist items, and unapproved sections
 - Multi-agent TypeScript skeleton for LiteratureAgent, EvidenceAgent, DraftingAgent, IntegrityAgent, and JournalComplianceAgent
@@ -324,6 +340,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Integrity scores are deterministic rule outputs only and must not be treated as publication-readiness guarantees.
 - Evidence Passport scores are deterministic audit indicators only and must not be treated as peer-review or acceptance predictions.
 - Export Packs are research integrity support documents only and must not be treated as publication or peer-review guarantees.
+- Reviewer-risk scores are deterministic guidance only and must not be treated as reviewer comments, peer-review predictions, or acceptance guarantees.
 - Research field profiles are starter guidance only; they do not replace discipline-specific methods, ethics, reporting standards, or expert review.
 - Agent classes intentionally return: `Not implemented in MVP. Requires RAG/LLM integration.`
 - Journal profiles are starter templates and must be verified against each journal's current author instructions.
