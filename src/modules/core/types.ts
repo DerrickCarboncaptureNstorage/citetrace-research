@@ -13,6 +13,8 @@ export type SourceVerificationStatus = "Unverified" | "Needs Review" | "Verified
 export type SourceIngestionStatus = "Registered" | "Uploaded" | "Extracted" | "Chunked" | "Failed" | "Needs Review";
 export type RagRunStatus = "Not configured" | "Queued" | "Running" | "Completed" | "Failed";
 export type EmbeddingStatus = "Not started" | "Pending" | "Embedded" | "Failed" | "Needs Review";
+export type EvidencePassportStatus = "Complete" | "Needs Review" | "High Risk" | "Missing Evidence";
+export type EvidencePassportAudience = "Supervisor review" | "Co-author review" | "Journal preparation" | "Research integrity audit";
 
 export type JournalProfile = {
   id: string;
@@ -254,6 +256,77 @@ export type SourceGroundedContextPacket = {
   matches: RetrievalMatch[];
   warnings: string[];
   generatedAt: string;
+};
+
+export type EvidencePassportEvidenceRow = {
+  id: string;
+  claim: string;
+  sourceTitle: string;
+  authors: string;
+  year: string;
+  doiOrUrl: string;
+  evidenceExcerpt: string;
+  evidenceStrength: EvidenceStrength;
+  claimType: ClaimType;
+  retrievalSource: RetrievalSource;
+  authorVerified: boolean;
+  reviewStatus: "Author verified" | "Needs Review";
+  notes: string;
+};
+
+export type EvidencePassportScores = {
+  citationCoverage: number;
+  authorVerificationCoverage: number;
+  unsupportedClaimRisk: number;
+  journalComplianceCompleteness: number;
+  sourceTraceabilityCompleteness: number;
+};
+
+export type EvidencePassport = {
+  id: string;
+  projectId: string;
+  userId?: string;
+  status: EvidencePassportStatus;
+  exportAudience: EvidencePassportAudience;
+  scores: EvidencePassportScores;
+  scoreExplanation: string;
+  generatedAt: string;
+  projectDetails: Pick<ManuscriptProject, "title" | "researchField" | "articleType" | "targetJournal" | "keywords" | "status">;
+  journalProfileName: string;
+  researchFieldProfileName: string;
+  sourceSummary: {
+    totalSources: number;
+    verifiedSources: number;
+    sourcesNeedingReview: number;
+    chunkCount: number;
+  };
+  evidenceRows: EvidencePassportEvidenceRow[];
+  contextPacketSummaries: Array<{
+    query: string;
+    matchCount: number;
+    warnings: string[];
+    generatedAt: string;
+  }>;
+  proposalSummary: {
+    accepted: number;
+    rejected: number;
+    draft: number;
+  };
+  complianceSummary: {
+    status: ComplianceStatus | "Not Run";
+    issueCount: number;
+    unresolvedIssueCount: number;
+  };
+  integritySummary: {
+    score?: number;
+    issueCount: number;
+    criticalOrHighIssueCount: number;
+  };
+  auditLogSummary: {
+    eventCount: number;
+    lastEventAt?: string;
+  };
+  warnings: string[];
 };
 
 export type RagPipelineStatus = {

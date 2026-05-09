@@ -1,17 +1,19 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { AuditLogEvent, ChecklistItem, ComplianceStatus, DocumentChunk, EvidenceItem, IntegrityReviewResult, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
+import type { AuditLogEvent, ChecklistItem, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityReviewResult, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { journalProfiles } from "@/modules/journals/profiles";
+import { getResearchFieldProfile } from "@/modules/fields/profiles";
 import type { NewProjectInput } from "@/modules/projects/schemas";
 import { initialManuscriptSections } from "@/modules/projects/mock-data";
 import { runJournalComplianceAgent } from "@/modules/agents/journal-compliance-agent";
 import { runIntegrityAgentReview } from "@/modules/integrity/integrity-checker";
+import { generateEvidencePassport } from "@/modules/passport/evidence-passport";
 import { MvpChunkingService, MvpMetadataExtractionService, MvpTextExtractionService, inferSourceType } from "@/modules/rag/ingestion";
 import { MockEmbeddingProvider, getDefaultEmbeddingProvider } from "@/modules/rag/embeddings";
 import { SupabaseRetrievalService, buildContextPacket, deterministicVectorSearch, keywordFallbackSearch } from "@/modules/rag/retrieval";
-import { mapDocumentChunk, mapIntegrityReview, mapJournalComplianceIssue, mapJournalComplianceReview, mapProject, mapSourceDocument } from "./mappers";
+import { mapDocumentChunk, mapEvidencePassport, mapIntegrityReview, mapJournalComplianceIssue, mapJournalComplianceReview, mapProject, mapSourceDocument } from "./mappers";
 
 type PersistenceActionResult<T = unknown> = {
   ok: boolean;
@@ -48,6 +50,20 @@ type IntegrityReviewActionInput = {
   contextPacket: SourceGroundedContextPacket | null;
   complianceReview?: JournalComplianceReview;
   auditEvents: AuditLogEvent[];
+};
+
+type EvidencePassportActionInput = {
+  project: ManuscriptProject;
+  journalProfileId: string;
+  sourceDocuments: SourceDocument[];
+  documentChunks: DocumentChunk[];
+  evidenceItems: EvidenceItem[];
+  contextPacket: SourceGroundedContextPacket | null;
+  evidenceProposals: EvidenceProposal[];
+  complianceReview?: JournalComplianceReview;
+  integrityReview?: IntegrityReviewResult;
+  auditEvents: AuditLogEvent[];
+  exportAudience: EvidencePassportAudience;
 };
 
 async function requireSupabaseUser() {
@@ -654,6 +670,58 @@ export async function runIntegrityReviewAction(input: IntegrityReviewActionInput
     mode: "supabase",
     data: mapIntegrityReview(data),
     message: `Deterministic integrity review completed with score ${review.score}/100.`
+  };
+}
+
+export async function generateEvidencePassportAction(input: EvidencePassportActionInput): Promise<PersistenceActionResult<EvidencePassport>> {
+  const journalProfile = journalProfiles.find((item) => item.id === input.journalProfileId) ?? journalProfiles[2];
+  const researchFieldProfile = getResearchFieldProfile(input.project.researchField);
+  const passport = generateEvidencePassport({
+    project: input.project,
+    journalProfile,
+    researchFieldProfile,
+    sourceDocuments: input.sourceDocuments,
+    documentChunks: input.documentChunks,
+    evidenceItems: input.evidenceItems,
+    contextPacket: input.contextPacket,
+    evidenceProposals: input.evidenceProposals,
+    complianceReview: input.complianceReview,
+    integrityReview: input.integrityReview,
+    auditEvents: input.auditEvents,
+    exportAudience: input.exportAudience
+  });
+
+  const { supabase, userId, message } = await requireSupabaseUser();
+  if (!supabase || !userId) {
+    return { ok: true, mode: "mock", data: passport, message: `Evidence Passport generated locally. ${message}` };
+  }
+
+  const { data, error } = await supabase
+    .from("evidence_passports")
+    .insert({
+      id: passport.id,
+      user_id: userId,
+      project_id: input.project.id,
+      status: passport.status,
+      export_audience: passport.exportAudience,
+      scores: passport.scores,
+      report: passport
+    })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    return { ok: false, mode: "supabase", message: `Evidence Passport save failed: ${error?.message ?? "No row returned"}` };
+  }
+
+  await appendAuditLog(input.project.id, "evidence passport generated", `Evidence Passport generated for ${passport.exportAudience} with status ${passport.status}.`, userId);
+  revalidatePath(`/projects/${input.project.id}`);
+
+  return {
+    ok: true,
+    mode: "supabase",
+    data: mapEvidencePassport(data),
+    message: `Evidence Passport generated for ${passport.exportAudience}.`
   };
 }
 

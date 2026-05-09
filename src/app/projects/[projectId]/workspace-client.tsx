@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Database,
+  FileArchive,
   FileText,
   FileUp,
   History,
@@ -25,15 +26,15 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Notice } from "@/components/ui/notice";
 import { formatDate } from "@/lib/utils";
-import type { AuditLogEvent, ChecklistItem, ComplianceStatus, DocumentChunk, EvidenceItem, EvidenceProposal, IntegrityCategory, IntegrityReviewResult, IssueSeverity, JournalComplianceReview, ManuscriptProject, RagPipelineStatus, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AuditLogEvent, ChecklistItem, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityCategory, IntegrityReviewResult, IssueSeverity, JournalComplianceReview, ManuscriptProject, RagPipelineStatus, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 import { runEvidenceAgent, proposalToEvidenceItem, validateEvidenceProposal } from "@/modules/agents/evidence-agent";
 import { runIntegrityAgentReview } from "@/modules/integrity/integrity-checker";
 import { buildJournalChecklist } from "@/modules/journals/checklist";
 import { journalProfiles } from "@/modules/journals/profiles";
 import type { JournalProfile } from "@/modules/core/types";
-import { appendAuditLogAction, generateEmbeddingsForProjectAction, generateEmbeddingsForSourceAction, ingestSourceFileAction, runIntegrityReviewAction, runJournalComplianceReviewAction, runRetrievalQueryAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction, updateComplianceIssueStatusAction } from "@/modules/persistence/actions";
+import { appendAuditLogAction, generateEmbeddingsForProjectAction, generateEmbeddingsForSourceAction, generateEvidencePassportAction, ingestSourceFileAction, runIntegrityReviewAction, runJournalComplianceReviewAction, runRetrievalQueryAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction, updateComplianceIssueStatusAction } from "@/modules/persistence/actions";
 
-const tabs = ["Overview", "Source Library", "RAG Pipeline", "Evidence Agent", "Journal Compliance", "Journal Checklist", "Evidence Matrix", "Manuscript Sections", "Integrity Review", "Audit Log"] as const;
+const tabs = ["Overview", "Source Library", "RAG Pipeline", "Evidence Agent", "Journal Compliance", "Journal Checklist", "Evidence Matrix", "Manuscript Sections", "Integrity Review", "Evidence Passport", "Audit Log"] as const;
 type Tab = (typeof tabs)[number];
 
 const tabIcons: Record<Tab, React.ComponentType<{ className?: string }>> = {
@@ -46,6 +47,7 @@ const tabIcons: Record<Tab, React.ComponentType<{ className?: string }>> = {
   "Evidence Matrix": TableProperties,
   "Manuscript Sections": FileText,
   "Integrity Review": ShieldCheck,
+  "Evidence Passport": FileArchive,
   "Audit Log": History
 };
 
@@ -61,6 +63,7 @@ export function WorkspaceClient({
   initialDocumentChunks,
   initialComplianceReview,
   initialIntegrityReview,
+  initialEvidencePassport,
   initialRagPipelineStatus,
   persistenceMode,
   persistenceNotice
@@ -74,6 +77,7 @@ export function WorkspaceClient({
   initialDocumentChunks: DocumentChunk[];
   initialComplianceReview?: JournalComplianceReview;
   initialIntegrityReview?: IntegrityReviewResult;
+  initialEvidencePassport?: EvidencePassport;
   initialRagPipelineStatus: RagPipelineStatus;
   persistenceMode: PersistenceMode;
   persistenceNotice?: string;
@@ -90,6 +94,7 @@ export function WorkspaceClient({
   const [rejectedProposalReasons, setRejectedProposalReasons] = useState<Array<{ matchId: string; reason: string }>>([]);
   const [complianceProfileId, setComplianceProfileId] = useState(profile.id);
   const [complianceReview, setComplianceReview] = useState<JournalComplianceReview | undefined>(initialComplianceReview);
+  const [evidencePassport, setEvidencePassport] = useState<EvidencePassport | undefined>(initialEvidencePassport);
   const [integrityReview, setIntegrityReview] = useState<IntegrityReviewResult>(() => initialIntegrityReview ?? runIntegrityAgentReview({
     projectId: project.id,
     evidenceItems: initialEvidenceItems,
@@ -299,6 +304,29 @@ export function WorkspaceClient({
     });
   };
 
+  const generatePassport = (exportAudience: EvidencePassportAudience) => {
+    startTransition(async () => {
+      const result = await generateEvidencePassportAction({
+        project,
+        journalProfileId: complianceProfileId,
+        sourceDocuments,
+        documentChunks,
+        evidenceItems,
+        contextPacket,
+        evidenceProposals,
+        complianceReview,
+        integrityReview,
+        auditEvents,
+        exportAudience
+      });
+      setStatusMessage(result.message);
+      if (result.data) {
+        setEvidencePassport(result.data);
+        addAudit("evidence passport generated", `Evidence Passport generated for ${result.data.exportAudience} with status ${result.data.status}.`, false);
+      }
+    });
+  };
+
   return (
     <div>
       <Notice title={persistenceMode === "supabase" ? "Supabase persistence" : "Demo fallback mode"} tone={persistenceMode === "supabase" ? "safety" : "info"} className="mb-5">
@@ -329,6 +357,7 @@ export function WorkspaceClient({
         {activeTab === "Evidence Matrix" ? <EvidenceMatrix items={evidenceItems} setItems={setEvidenceItems} onAudit={addAudit} onSave={saveEvidence} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
         {activeTab === "Manuscript Sections" ? <SectionEditor sections={sections} setSections={setSections} onAudit={addAudit} onSave={saveSections} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
         {activeTab === "Integrity Review" ? <IntegrityReview review={integrityReview} onRun={runIntegrityReview} isPending={isPending} /> : null}
+        {activeTab === "Evidence Passport" ? <EvidencePassportPanel passport={evidencePassport} onGenerate={generatePassport} isPending={isPending} /> : null}
         {activeTab === "Audit Log" ? <AuditLog events={auditEvents} /> : null}
       </div>
     </div>
@@ -1567,6 +1596,194 @@ function SeverityMetric({ label, value, tone }: { label: string; value: number; 
       <div className="mt-2 text-2xl font-semibold text-ink">{value}</div>
     </div>
   );
+}
+
+function EvidencePassportPanel({ passport, onGenerate, isPending }: { passport?: EvidencePassport; onGenerate: (audience: EvidencePassportAudience) => void; isPending: boolean }) {
+  const [audience, setAudience] = useState<EvidencePassportAudience>(passport?.exportAudience ?? "Research integrity audit");
+  const audiences: EvidencePassportAudience[] = ["Supervisor review", "Co-author review", "Journal preparation", "Research integrity audit"];
+
+  return (
+    <div className="grid gap-5">
+      <Notice title="Deterministic MVP indicators only" tone="warning">
+        Evidence Passport scores summarize traceability, author review, journal compliance, and audit readiness. They are not peer-review, journal acceptance, or publication predictions.
+      </Notice>
+
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+            <div>
+              <h2 className="flex items-center gap-2 text-xl font-semibold"><FileArchive className="h-5 w-5 text-mineral" /> Evidence Passport</h2>
+              <p className="mt-1 text-sm text-slate-600">Generate an export-ready evidence audit view for supervisors, co-authors, journal preparation, or research integrity review.</p>
+            </div>
+            <div className="grid w-full gap-3 sm:grid-cols-[1fr_auto] lg:w-auto">
+              <Field label="Export-ready view">
+                <select className={inputClass} value={audience} onChange={(event) => setAudience(event.target.value as EvidencePassportAudience)}>
+                  {audiences.map((value) => <option key={value}>{value}</option>)}
+                </select>
+              </Field>
+              <div className="flex items-end">
+                <Button type="button" onClick={() => onGenerate(audience)} disabled={isPending} className="w-full">
+                  <FileArchive className="h-4 w-4" />
+                  {isPending ? "Generating..." : "Generate passport"}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </CardHeader>
+        <CardBody>
+          {passport ? (
+            <div className="grid gap-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone={passportStatusTone(passport.status)}>{passport.status}</Badge>
+                <Badge tone="info">{passport.exportAudience}</Badge>
+                <span className="text-sm text-slate-500">Generated {formatDate(passport.generatedAt)}</span>
+              </div>
+              <p className="text-sm leading-6 text-slate-600">{passport.scoreExplanation}</p>
+            </div>
+          ) : (
+            <EmptyState title="No Evidence Passport generated yet" description="Generate a deterministic passport after adding source metadata, evidence rows, compliance review, and integrity review results." />
+          )}
+        </CardBody>
+      </Card>
+
+      {passport ? (
+        <>
+          <div className="grid gap-4 md:grid-cols-5">
+            <PassportScore label="Citation coverage" value={passport.scores.citationCoverage} />
+            <PassportScore label="Author verification" value={passport.scores.authorVerificationCoverage} />
+            <PassportScore label="Unsupported-claim safety" value={passport.scores.unsupportedClaimRisk} />
+            <PassportScore label="Journal compliance" value={passport.scores.journalComplianceCompleteness} />
+            <PassportScore label="Source traceability" value={passport.scores.sourceTraceabilityCompleteness} />
+          </div>
+
+          <Card>
+            <CardHeader>
+              <h2 className="text-xl font-semibold">Passport summary</h2>
+              <p className="mt-1 text-sm text-slate-600">Project, journal, field, source, proposal, compliance, integrity, and audit coverage for the selected review audience.</p>
+            </CardHeader>
+            <CardBody>
+              <div className="grid gap-4 lg:grid-cols-2">
+                <SummaryBlock title="Project">
+                  <div>Title: {passport.projectDetails.title}</div>
+                  <div>Research field: {passport.researchFieldProfileName}</div>
+                  <div>Article type: {passport.projectDetails.articleType}</div>
+                  <div>Journal profile: {passport.journalProfileName}</div>
+                </SummaryBlock>
+                <SummaryBlock title="Sources and chunks">
+                  <div>Total sources: {passport.sourceSummary.totalSources}</div>
+                  <div>Verified sources: {passport.sourceSummary.verifiedSources}</div>
+                  <div>Sources needing review: {passport.sourceSummary.sourcesNeedingReview}</div>
+                  <div>Document chunks: {passport.sourceSummary.chunkCount}</div>
+                </SummaryBlock>
+                <SummaryBlock title="Evidence Agent proposals">
+                  <div>Accepted: {passport.proposalSummary.accepted}</div>
+                  <div>Rejected: {passport.proposalSummary.rejected}</div>
+                  <div>Draft: {passport.proposalSummary.draft}</div>
+                </SummaryBlock>
+                <SummaryBlock title="Reviews and audit">
+                  <div>Compliance: {passport.complianceSummary.status} ({passport.complianceSummary.unresolvedIssueCount} unresolved)</div>
+                  <div>Integrity issues: {passport.integritySummary.issueCount}</div>
+                  <div>Critical/high issues: {passport.integritySummary.criticalOrHighIssueCount}</div>
+                  <div>Audit events: {passport.auditLogSummary.eventCount}</div>
+                </SummaryBlock>
+              </div>
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <h2 className="text-xl font-semibold">Claim-to-source traceability</h2>
+              <p className="mt-1 text-sm text-slate-600">Every row remains visible with citation coverage, excerpt, evidence strength, retrieval source, and author verification status.</p>
+            </CardHeader>
+            <CardBody>
+              {passport.evidenceRows.length === 0 ? (
+                <EmptyState title="No evidence rows in passport" description="Evidence rows appear here after the Evidence Matrix contains author-entered or accepted evidence items." />
+              ) : (
+                <div className="grid gap-4">
+                  {passport.evidenceRows.map((row) => (
+                    <div key={row.id} className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                        <div>
+                          <h3 className="font-semibold text-ink">{row.claim || "Claim not provided"}</h3>
+                          <p className="mt-1 text-sm text-slate-600">{row.sourceTitle || "Source title missing"}{row.authors ? ` - ${row.authors}` : ""}{row.year ? `, ${row.year}` : ""}</p>
+                          <p className="mt-1 text-xs text-slate-500">{row.doiOrUrl || "DOI/URL missing"}</p>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <Badge tone={row.evidenceStrength === "Unsupported" ? "danger" : row.evidenceStrength === "Weak" ? "warn" : "good"}>{row.evidenceStrength}</Badge>
+                          <Badge tone={row.authorVerified ? "good" : "warn"}>{row.reviewStatus}</Badge>
+                          <Badge tone="info">{row.retrievalSource}</Badge>
+                        </div>
+                      </div>
+                      <p className="mt-3 whitespace-pre-wrap rounded-md border border-slate-200 bg-white p-3 text-sm leading-6 text-slate-700">{row.evidenceExcerpt || "Evidence excerpt missing."}</p>
+                      <p className="mt-2 text-sm text-slate-600">Claim type: {row.claimType}. Notes: {row.notes || "No notes provided."}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <h2 className="text-xl font-semibold">Warnings and context packets</h2>
+            </CardHeader>
+            <CardBody>
+              <div className="grid gap-4 lg:grid-cols-2">
+                <div className="grid gap-2">
+                  {passport.warnings.length === 0 ? (
+                    <Notice title="No deterministic passport warnings" tone="safety">Human source verification and journal-rule review are still required before submission.</Notice>
+                  ) : passport.warnings.map((warning) => (
+                    <Notice key={warning} title="Passport warning" tone="warning">{warning}</Notice>
+                  ))}
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
+                  <h3 className="font-semibold text-ink">Retrieved context packets</h3>
+                  {passport.contextPacketSummaries.length === 0 ? (
+                    <p className="mt-2 text-slate-600">No retrieval context packet was attached to this passport.</p>
+                  ) : passport.contextPacketSummaries.map((packet) => (
+                    <div key={`${packet.query}-${packet.generatedAt}`} className="mt-3">
+                      <div><strong>Query:</strong> {packet.query}</div>
+                      <div><strong>Matches:</strong> {packet.matchCount}</div>
+                      <div><strong>Generated:</strong> {formatDate(packet.generatedAt)}</div>
+                      {packet.warnings.length > 0 ? <div><strong>Warnings:</strong> {packet.warnings.join(" ")}</div> : null}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </CardBody>
+          </Card>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function PassportScore({ label, value }: { label: string; value: number }) {
+  return (
+    <Card>
+      <CardBody className="p-4">
+        <p className="text-sm text-slate-500">{label}</p>
+        <p className={`mt-2 text-3xl font-semibold ${value < 70 ? "text-red-700" : value < 90 ? "text-amber-700" : "text-emerald-700"}`}>{value}</p>
+        <p className="text-xs text-slate-500">out of 100</p>
+      </CardBody>
+    </Card>
+  );
+}
+
+function SummaryBlock({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm leading-7 text-slate-700">
+      <h3 className="mb-2 font-semibold text-ink">{title}</h3>
+      {children}
+    </div>
+  );
+}
+
+function passportStatusTone(status: EvidencePassport["status"]): "good" | "warn" | "danger" | "neutral" | "info" {
+  if (status === "Complete") return "good";
+  if (status === "High Risk" || status === "Missing Evidence") return "danger";
+  if (status === "Needs Review") return "warn";
+  return "info";
 }
 
 function AuditLog({ events }: { events: AuditLogEvent[] }) {

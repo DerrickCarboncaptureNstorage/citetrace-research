@@ -74,6 +74,7 @@ supabase/migrations/0006_source_ingestion_upload_chunking.sql
 supabase/migrations/0007_embedding_generation_retrieval_runs.sql
 supabase/migrations/0008_journal_compliance_reviews.sql
 supabase/migrations/0009_integrity_agent_upgrade.sql
+supabase/migrations/0010_evidence_passports.sql
 ```
 
 The schema is RLS-ready. User-owned tables include `user_id` fields and policies that scope access to `auth.uid()`.
@@ -97,6 +98,7 @@ RLS assumptions:
 - `source_documents.user_id = auth.uid()`
 - `document_chunks.user_id = auth.uid()`
 - `rag_runs.user_id = auth.uid()`
+- `evidence_passports.user_id = auth.uid()`
 - project route handlers and server actions always use the authenticated user from the Supabase session
 
 ## Source Library And RAG Foundation
@@ -206,6 +208,19 @@ Phase 10 upgrades the Integrity Agent into a stronger deterministic review syste
 
 The integrity score is not a peer-review prediction, journal acceptance estimate, or publication guarantee.
 
+## Evidence Passport
+
+Phase 11 adds an Evidence Passport for each manuscript project:
+
+- generates a structured evidence audit report from project details, journal profile, research field profile, source library, evidence matrix, retrieval context packets, Evidence Agent proposal status, journal compliance results, integrity review results, and audit log events
+- shows every evidence row with claim, source metadata, DOI/URL, excerpt, evidence strength, claim type, retrieval source, author verification status, review status, and notes
+- supports export-ready views for supervisor review, co-author review, journal preparation, and research integrity audit
+- computes deterministic MVP indicators for citation coverage, author verification coverage, unsupported-claim safety, journal compliance completeness, and source traceability completeness
+- saves and loads latest passport records through Supabase when authenticated, with safe demo fallback when Supabase is not configured
+- records an audit log event when a passport is generated
+
+Evidence Passport scores are deterministic traceability indicators only. They are not peer-review predictions, acceptance estimates, publication guarantees, or substitutes for author/source/journal verification.
+
 ## Research Field Profiles
 
 CiteTrace is designed for researchers across disciplines, including STEM, medicine, social sciences, humanities, business, engineering, environmental research, computer science, and earth sciences. CCUS, geoscience, and energy-transition projects remain useful examples, but the product is not limited to those domains.
@@ -235,6 +250,7 @@ src/modules/core            Shared product/domain types
 src/modules/integrity       Deterministic MVP integrity checker
 src/modules/journals        Journal profile data and checklist builder
 src/modules/fields          Research field profile data
+src/modules/passport        Evidence Passport generation logic
 src/modules/persistence     Typed Supabase repositories, mappers, and server actions
 src/modules/projects        Mock fallback project data and form schemas
 src/modules/rag             Typed ingestion and retrieval interfaces
@@ -249,7 +265,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Dashboard with Supabase-backed project loading and demo fallback
 - Validated new project form with research field profile selection and authenticated Supabase persistence
 - Journal profile templates for Elsevier-style, Springer Nature-style, and generic academic journals
-- Project workspace with Overview, Source Library, RAG Pipeline, Evidence Agent, Journal Compliance, Journal Checklist, Evidence Matrix, Manuscript Sections, Integrity Review, and Audit Log
+- Project workspace with Overview, Source Library, RAG Pipeline, Evidence Agent, Journal Compliance, Journal Checklist, Evidence Matrix, Manuscript Sections, Integrity Review, Evidence Passport, and Audit Log
 - Editable evidence matrix with authenticated Supabase save action and local fallback when env vars are absent
 - Editable section-based manuscript editor with authenticated Supabase save action and local fallback when env vars are absent
 - Source Library tab with manual source metadata, real text/CSV/Markdown ingestion, PDF registration boundary, and chunk viewer
@@ -258,6 +274,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Evidence Agent review workflow that converts retrieved excerpts into draft, unverified evidence proposals
 - Journal Compliance Agent workflow with deterministic profile-based findings and Supabase persistence
 - Integrity Agent review with deterministic score, categorized findings, filters, and Supabase persistence
+- Evidence Passport panel with claim-to-source traceability, deterministic audit indicators, review-audience views, and Supabase persistence
 - Starter research field profiles for field-aware evidence and manuscript review setup
 - Deterministic integrity review that flags unsupported evidence, missing identifiers, weak evidence, empty sections, missing required statements, missing checklist items, and unapproved sections
 - Multi-agent TypeScript skeleton for LiteratureAgent, EvidenceAgent, DraftingAgent, IntegrityAgent, and JournalComplianceAgent
@@ -272,6 +289,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Evidence Agent proposals are deterministic, excerpt-derived drafts and still require author verification before use.
 - Journal compliance findings are based on starter profiles and must be verified against current journal author instructions.
 - Integrity scores are deterministic rule outputs only and must not be treated as publication-readiness guarantees.
+- Evidence Passport scores are deterministic audit indicators only and must not be treated as peer-review or acceptance predictions.
 - Research field profiles are starter guidance only; they do not replace discipline-specific methods, ethics, reporting standards, or expert review.
 - Agent classes intentionally return: `Not implemented in MVP. Requires RAG/LLM integration.`
 - Journal profiles are starter templates and must be verified against each journal's current author instructions.

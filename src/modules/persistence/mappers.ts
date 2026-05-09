@@ -1,4 +1,4 @@
-import type { AuditLogEvent, ComplianceStatus, DocumentChunk, EvidenceItem, IntegrityCategory, IntegrityIssue, IntegrityReviewResult, IssueSeverity, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ManuscriptSection, ProjectStatus, RagRun, RagRunStatus, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AuditLogEvent, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidencePassportStatus, IntegrityCategory, IntegrityIssue, IntegrityReviewResult, IssueSeverity, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ManuscriptSection, ProjectStatus, RagRun, RagRunStatus, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 
 type ProjectRow = {
   id: string;
@@ -149,6 +149,17 @@ type IntegrityReviewRow = {
   score_explanation?: string | null;
   severity_summary?: Partial<Record<IssueSeverity, number>> | null;
   category_summary?: Partial<Record<IntegrityCategory, number>> | null;
+  created_at: string;
+};
+
+type EvidencePassportRow = {
+  id: string;
+  user_id?: string | null;
+  project_id: string;
+  status?: string | null;
+  export_audience?: string | null;
+  scores?: Record<string, unknown> | null;
+  report?: Record<string, unknown> | null;
   created_at: string;
 };
 
@@ -357,6 +368,80 @@ export function mapIntegrityReview(row: IntegrityReviewRow): IntegrityReviewResu
     categorySummary,
     createdAt: row.created_at
   };
+}
+
+export function mapEvidencePassport(row: EvidencePassportRow): EvidencePassport {
+  const report = row.report ?? {};
+  const passport = report as Partial<EvidencePassport>;
+
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    userId: row.user_id ?? undefined,
+    status: normalizePassportStatus(row.status ?? passport.status),
+    exportAudience: normalizePassportAudience(row.export_audience ?? passport.exportAudience),
+    scores: {
+      citationCoverage: Number(row.scores?.citationCoverage ?? passport.scores?.citationCoverage ?? 0),
+      authorVerificationCoverage: Number(row.scores?.authorVerificationCoverage ?? passport.scores?.authorVerificationCoverage ?? 0),
+      unsupportedClaimRisk: Number(row.scores?.unsupportedClaimRisk ?? passport.scores?.unsupportedClaimRisk ?? 0),
+      journalComplianceCompleteness: Number(row.scores?.journalComplianceCompleteness ?? passport.scores?.journalComplianceCompleteness ?? 0),
+      sourceTraceabilityCompleteness: Number(row.scores?.sourceTraceabilityCompleteness ?? passport.scores?.sourceTraceabilityCompleteness ?? 0)
+    },
+    scoreExplanation: String(passport.scoreExplanation ?? ""),
+    generatedAt: String(passport.generatedAt ?? row.created_at),
+    projectDetails: passport.projectDetails ?? {
+      title: "",
+      researchField: "",
+      articleType: "",
+      targetJournal: "",
+      keywords: [],
+      status: "Planning"
+    },
+    journalProfileName: String(passport.journalProfileName ?? ""),
+    researchFieldProfileName: String(passport.researchFieldProfileName ?? ""),
+    sourceSummary: passport.sourceSummary ?? {
+      totalSources: 0,
+      verifiedSources: 0,
+      sourcesNeedingReview: 0,
+      chunkCount: 0
+    },
+    evidenceRows: passport.evidenceRows ?? [],
+    contextPacketSummaries: passport.contextPacketSummaries ?? [],
+    proposalSummary: passport.proposalSummary ?? {
+      accepted: 0,
+      rejected: 0,
+      draft: 0
+    },
+    complianceSummary: passport.complianceSummary ?? {
+      status: "Not Run",
+      issueCount: 0,
+      unresolvedIssueCount: 0
+    },
+    integritySummary: passport.integritySummary ?? {
+      issueCount: 0,
+      criticalOrHighIssueCount: 0
+    },
+    auditLogSummary: passport.auditLogSummary ?? {
+      eventCount: 0
+    },
+    warnings: passport.warnings ?? []
+  };
+}
+
+function normalizePassportStatus(value?: string | null): EvidencePassportStatus {
+  if (value === "Complete" || value === "Needs Review" || value === "High Risk" || value === "Missing Evidence") {
+    return value;
+  }
+
+  return "Needs Review";
+}
+
+function normalizePassportAudience(value?: string | null): EvidencePassportAudience {
+  if (value === "Supervisor review" || value === "Co-author review" || value === "Journal preparation" || value === "Research integrity audit") {
+    return value;
+  }
+
+  return "Research integrity audit";
 }
 
 function mapIntegrityIssueFromJson(value: unknown): IntegrityIssue {

@@ -1,7 +1,7 @@
-import type { AuditLogEvent, DocumentChunk, EvidenceItem, IntegrityReviewResult, JournalComplianceReview, ManuscriptProject, ManuscriptSection, PersistenceResult, RagPipelineStatus, SourceDocument } from "@/modules/core/types";
+import type { AuditLogEvent, DocumentChunk, EvidenceItem, EvidencePassport, IntegrityReviewResult, JournalComplianceReview, ManuscriptProject, ManuscriptSection, PersistenceResult, RagPipelineStatus, SourceDocument } from "@/modules/core/types";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { initialEvidenceItems, initialManuscriptSections, mockAuditEvents, mockProjects, mockSourceDocuments } from "@/modules/projects/mock-data";
-import { mapAuditEvent, mapDocumentChunk, mapEvidenceItem, mapIntegrityReview, mapJournalComplianceIssue, mapJournalComplianceReview, mapProject, mapRagRun, mapSection, mapSourceDocument } from "./mappers";
+import { mapAuditEvent, mapDocumentChunk, mapEvidenceItem, mapEvidencePassport, mapIntegrityReview, mapJournalComplianceIssue, mapJournalComplianceReview, mapProject, mapRagRun, mapSection, mapSourceDocument } from "./mappers";
 
 const fallbackNotice = "Supabase is not configured or is unavailable. Showing safe demo data; changes remain local to this MVP session.";
 
@@ -73,6 +73,7 @@ export async function getProjectWorkspace(projectId: string): Promise<Persistenc
   documentChunks: DocumentChunk[];
   complianceReview?: JournalComplianceReview;
   integrityReview?: IntegrityReviewResult;
+  evidencePassport?: EvidencePassport;
   ragPipelineStatus: RagPipelineStatus;
 }>> {
   const { supabase, notice } = await getSupabaseReadClient();
@@ -85,11 +86,12 @@ export async function getProjectWorkspace(projectId: string): Promise<Persistenc
       documentChunks: [],
       complianceReview: undefined,
       integrityReview: undefined,
+      evidencePassport: undefined,
       ragPipelineStatus: emptyRagPipelineStatus()
     }, notice);
   }
 
-  const [evidence, sections, audit, sources, chunks, latestRun, complianceReviews, integrityReviews] = await Promise.all([
+  const [evidence, sections, audit, sources, chunks, latestRun, complianceReviews, integrityReviews, evidencePassports] = await Promise.all([
     supabase.from("evidence_items").select("*").eq("project_id", projectId).order("created_at", { ascending: true }),
     supabase.from("manuscript_sections").select("*").eq("project_id", projectId).order("created_at", { ascending: true }),
     supabase.from("audit_logs").select("*").eq("project_id", projectId).order("created_at", { ascending: false }),
@@ -97,11 +99,12 @@ export async function getProjectWorkspace(projectId: string): Promise<Persistenc
     supabase.from("document_chunks").select("*").eq("project_id", projectId).order("chunk_index", { ascending: true }),
     supabase.from("rag_runs").select("*").eq("project_id", projectId).order("created_at", { ascending: false }).limit(1),
     supabase.from("journal_compliance_reviews").select("*").eq("project_id", projectId).order("created_at", { ascending: false }).limit(1),
-    supabase.from("integrity_reviews").select("*").eq("project_id", projectId).order("created_at", { ascending: false }).limit(1)
+    supabase.from("integrity_reviews").select("*").eq("project_id", projectId).order("created_at", { ascending: false }).limit(1),
+    supabase.from("evidence_passports").select("*").eq("project_id", projectId).order("created_at", { ascending: false }).limit(1)
   ]);
 
-  if (evidence.error || sections.error || audit.error || sources.error || chunks.error || latestRun.error || complianceReviews.error || integrityReviews.error) {
-    const message = evidence.error?.message ?? sections.error?.message ?? audit.error?.message ?? sources.error?.message ?? chunks.error?.message ?? latestRun.error?.message ?? complianceReviews.error?.message ?? integrityReviews.error?.message ?? "Unknown Supabase workspace load error";
+  if (evidence.error || sections.error || audit.error || sources.error || chunks.error || latestRun.error || complianceReviews.error || integrityReviews.error || evidencePassports.error) {
+    const message = evidence.error?.message ?? sections.error?.message ?? audit.error?.message ?? sources.error?.message ?? chunks.error?.message ?? latestRun.error?.message ?? complianceReviews.error?.message ?? integrityReviews.error?.message ?? evidencePassports.error?.message ?? "Unknown Supabase workspace load error";
     return fallback({
       evidenceItems: initialEvidenceItems,
       sections: initialManuscriptSections,
@@ -110,6 +113,7 @@ export async function getProjectWorkspace(projectId: string): Promise<Persistenc
       documentChunks: [],
       complianceReview: undefined,
       integrityReview: undefined,
+      evidencePassport: undefined,
       ragPipelineStatus: emptyRagPipelineStatus()
     }, `Supabase workspace load failed: ${message}. Showing safe demo data.`);
   }
@@ -144,6 +148,7 @@ export async function getProjectWorkspace(projectId: string): Promise<Persistenc
       documentChunks: chunkRows.map(mapDocumentChunk),
       complianceReview,
       integrityReview: integrityReviews.data?.[0] ? mapIntegrityReview(integrityReviews.data[0]) : undefined,
+      evidencePassport: evidencePassports.data?.[0] ? mapEvidencePassport(evidencePassports.data[0]) : undefined,
       ragPipelineStatus: {
         sourceCount,
         chunkCount,
