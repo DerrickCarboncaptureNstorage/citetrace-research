@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState, useTransition } from "react";
 import {
   AlertTriangle,
+  Bot,
   ChevronDown,
   CheckCircle2,
   ClipboardCheck,
@@ -24,19 +25,21 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Notice } from "@/components/ui/notice";
 import { formatDate } from "@/lib/utils";
-import type { AuditLogEvent, ChecklistItem, DocumentChunk, EvidenceItem, ManuscriptProject, RagPipelineStatus, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AuditLogEvent, ChecklistItem, DocumentChunk, EvidenceItem, EvidenceProposal, ManuscriptProject, RagPipelineStatus, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import { runEvidenceAgent, proposalToEvidenceItem, validateEvidenceProposal } from "@/modules/agents/evidence-agent";
 import { runDeterministicIntegrityReview } from "@/modules/integrity/integrity-checker";
 import { buildJournalChecklist } from "@/modules/journals/checklist";
 import type { JournalProfile } from "@/modules/core/types";
 import { appendAuditLogAction, generateEmbeddingsForProjectAction, generateEmbeddingsForSourceAction, ingestSourceFileAction, runRetrievalQueryAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction } from "@/modules/persistence/actions";
 
-const tabs = ["Overview", "Source Library", "RAG Pipeline", "Journal Checklist", "Evidence Matrix", "Manuscript Sections", "Integrity Review", "Audit Log"] as const;
+const tabs = ["Overview", "Source Library", "RAG Pipeline", "Evidence Agent", "Journal Checklist", "Evidence Matrix", "Manuscript Sections", "Integrity Review", "Audit Log"] as const;
 type Tab = (typeof tabs)[number];
 
 const tabIcons: Record<Tab, React.ComponentType<{ className?: string }>> = {
   Overview: LayoutDashboard,
   "Source Library": Upload,
   "RAG Pipeline": Network,
+  "Evidence Agent": Bot,
   "Journal Checklist": ListChecks,
   "Evidence Matrix": TableProperties,
   "Manuscript Sections": FileText,
@@ -77,6 +80,8 @@ export function WorkspaceClient({
   const [documentChunks, setDocumentChunks] = useState<DocumentChunk[]>(initialDocumentChunks);
   const [retrievalMatches, setRetrievalMatches] = useState<RetrievalMatch[]>([]);
   const [contextPacket, setContextPacket] = useState<SourceGroundedContextPacket | null>(null);
+  const [evidenceProposals, setEvidenceProposals] = useState<EvidenceProposal[]>([]);
+  const [rejectedProposalReasons, setRejectedProposalReasons] = useState<Array<{ matchId: string; reason: string }>>([]);
   const [statusMessage, setStatusMessage] = useState<string | null>(persistenceNotice ?? null);
   const [isPending, startTransition] = useTransition();
 
@@ -171,6 +176,46 @@ export function WorkspaceClient({
     });
   };
 
+  const runEvidenceProposalGeneration = () => {
+    const result = runEvidenceAgent({ projectId: project.id, matches: retrievalMatches, contextPacket });
+    setStatusMessage(result.message);
+    if (result.data) {
+      setEvidenceProposals(result.data.proposals);
+      setRejectedProposalReasons(result.data.rejected);
+      addAudit("evidence agent run", result.message);
+      result.data.proposals.forEach((proposal) => {
+        addAudit("proposed evidence item created", `Draft proposal created from ${proposal.sourceTitle}.`);
+      });
+    }
+  };
+
+  const updateEvidenceProposal = (id: string, patch: Partial<EvidenceProposal>, audit = false) => {
+    setEvidenceProposals(evidenceProposals.map((proposal) => (proposal.id === id ? { ...proposal, ...patch } : proposal)));
+    if (audit) {
+      addAudit("evidence item edited", "Draft Evidence Agent proposal edited before Evidence Matrix acceptance.");
+    }
+  };
+
+  const acceptEvidenceProposal = (proposal: EvidenceProposal) => {
+    const validation = validateEvidenceProposal(proposal);
+    if (!validation.valid) {
+      setStatusMessage(validation.errors.join(" "));
+      return;
+    }
+
+    const evidenceItem = proposalToEvidenceItem(validation.normalized);
+    setEvidenceItems([evidenceItem, ...evidenceItems]);
+    setEvidenceProposals(evidenceProposals.map((item) => (item.id === proposal.id ? { ...validation.normalized, status: "Accepted" } : item)));
+    setStatusMessage("Draft evidence item accepted into the Evidence Matrix for author verification.");
+    addAudit("evidence item accepted", `Evidence proposal from ${proposal.sourceTitle} added to the Evidence Matrix.`);
+  };
+
+  const rejectEvidenceProposal = (proposal: EvidenceProposal) => {
+    setEvidenceProposals(evidenceProposals.map((item) => (item.id === proposal.id ? { ...item, status: "Rejected" } : item)));
+    setStatusMessage("Evidence proposal rejected. It was not added to the Evidence Matrix.");
+    addAudit("evidence item rejected", `Evidence proposal from ${proposal.sourceTitle} rejected before acceptance.`);
+  };
+
   return (
     <div>
       <Notice title={persistenceMode === "supabase" ? "Supabase persistence" : "Demo fallback mode"} tone={persistenceMode === "supabase" ? "safety" : "info"} className="mb-5">
@@ -195,6 +240,7 @@ export function WorkspaceClient({
         {activeTab === "Overview" ? <Overview project={project} profile={profile} checklistItems={checklistItems} issueCount={integrityIssues.length} /> : null}
         {activeTab === "Source Library" ? <SourceLibrary projectId={project.id} sources={sourceDocuments} chunks={documentChunks} setSources={setSourceDocuments} setChunks={setDocumentChunks} onAudit={addAudit} onSave={saveSources} onEmbedSource={embedSource} isSaving={isPending} startTransition={startTransition} setStatusMessage={setStatusMessage} persistenceMode={persistenceMode} /> : null}
         {activeTab === "RAG Pipeline" ? <RagPipelinePanel status={ragPipelineStatus} sourceCount={sourceDocuments.length} chunks={documentChunks} matches={retrievalMatches} contextPacket={contextPacket} onEmbedProject={embedProject} onRunRetrieval={runRetrieval} isPending={isPending} persistenceMode={persistenceMode} /> : null}
+        {activeTab === "Evidence Agent" ? <EvidenceAgentPanel matches={retrievalMatches} contextPacket={contextPacket} proposals={evidenceProposals} rejected={rejectedProposalReasons} onRun={runEvidenceProposalGeneration} onUpdate={updateEvidenceProposal} onAccept={acceptEvidenceProposal} onReject={rejectEvidenceProposal} /> : null}
         {activeTab === "Journal Checklist" ? <JournalChecklist items={checklistItems} /> : null}
         {activeTab === "Evidence Matrix" ? <EvidenceMatrix items={evidenceItems} setItems={setEvidenceItems} onAudit={addAudit} onSave={saveEvidence} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
         {activeTab === "Manuscript Sections" ? <SectionEditor sections={sections} setSections={setSections} onAudit={addAudit} onSave={saveSections} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
@@ -831,6 +877,180 @@ function deriveRagPipelineStatus(base: RagPipelineStatus, sources: SourceDocumen
     chunkingStatus: anyChunkedSource ? "Completed" : anyFailedSource ? "Failed" : sources.length > 0 ? "Queued" : base.chunkingStatus,
     embeddingStatus: embeddedChunkCount > 0 ? "Completed" : failedEmbeddingCount > 0 ? "Failed" : chunks.length > 0 ? "Queued" : base.embeddingStatus
   };
+}
+
+function EvidenceAgentPanel({
+  matches,
+  contextPacket,
+  proposals,
+  rejected,
+  onRun,
+  onUpdate,
+  onAccept,
+  onReject
+}: {
+  matches: RetrievalMatch[];
+  contextPacket: SourceGroundedContextPacket | null;
+  proposals: EvidenceProposal[];
+  rejected: Array<{ matchId: string; reason: string }>;
+  onRun: () => void;
+  onUpdate: (id: string, patch: Partial<EvidenceProposal>, audit?: boolean) => void;
+  onAccept: (proposal: EvidenceProposal) => void;
+  onReject: (proposal: EvidenceProposal) => void;
+}) {
+  return (
+    <div className="grid gap-5">
+      <Notice title="Evidence Agent suggestions are not manuscript claims until reviewed and approved by the author." tone="safety">
+        The Evidence Agent only transforms retrieved chunks and source metadata into draft evidence rows. It does not draft manuscript sections, invent claims, or create citations.
+      </Notice>
+
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-xl font-semibold">Claim-to-source extraction</h2>
+              <p className="mt-1 text-sm text-slate-600">Create draft evidence proposals from the current retrieval results or context packet.</p>
+            </div>
+            <Button type="button" onClick={onRun} disabled={matches.length === 0} className="w-full sm:w-auto">
+              <Bot className="h-4 w-4" />
+              Generate draft evidence proposals
+            </Button>
+          </div>
+        </CardHeader>
+        <CardBody>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Metric icon={<TableProperties className="h-4 w-4" />} label="Retrieved chunks" value={String(matches.length)} />
+            <Metric icon={<ClipboardCheck className="h-4 w-4" />} label="Draft proposals" value={String(proposals.filter((proposal) => proposal.status === "Draft").length)} />
+            <Metric icon={<AlertTriangle className="h-4 w-4" />} label="Rejected candidates" value={String(rejected.length)} />
+          </div>
+          {!contextPacket ? (
+            <Notice title="Run retrieval first" tone="info" className="mt-4">
+              Retrieval results from the RAG Pipeline provide the source-grounded excerpts used by this workflow.
+            </Notice>
+          ) : null}
+        </CardBody>
+      </Card>
+
+      {rejected.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <h2 className="text-xl font-semibold">Rejected unsafe candidates</h2>
+            <p className="mt-1 text-sm text-slate-600">These were not converted into evidence proposals.</p>
+          </CardHeader>
+          <CardBody>
+            <div className="grid gap-3">
+              {rejected.map((item) => (
+                <div key={item.matchId} className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+                  <strong>{item.matchId}:</strong> {item.reason}
+                </div>
+              ))}
+            </div>
+          </CardBody>
+        </Card>
+      ) : null}
+
+      {proposals.length === 0 ? (
+        <EmptyState title="No draft evidence proposals yet" description="Run retrieval in the RAG Pipeline, then generate draft evidence proposals for review." />
+      ) : (
+        <div className="grid gap-4">
+          {proposals.map((proposal) => {
+            const validation = validateEvidenceProposal(proposal);
+            return (
+              <Card key={proposal.id}>
+                <CardHeader>
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                      <h3 className="text-lg font-semibold">{proposal.sourceTitle || "Source metadata required"}</h3>
+                      <p className="mt-1 text-sm text-slate-600">{proposal.authors || "Authors not provided"}{proposal.year ? `, ${proposal.year}` : ""}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Badge tone={proposal.status === "Accepted" ? "good" : proposal.status === "Rejected" ? "danger" : "warn"}>{proposal.status}</Badge>
+                      <Badge tone={proposal.evidenceStrength === "Strong" ? "good" : proposal.evidenceStrength === "Weak" || proposal.evidenceStrength === "Unsupported" ? "warn" : "info"}>{proposal.evidenceStrength}</Badge>
+                      <Badge tone="warn">Author verification required</Badge>
+                    </div>
+                  </div>
+                </CardHeader>
+                <CardBody>
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    <Field label="Proposed claim">
+                      <textarea className={inputClass} rows={3} value={proposal.proposedClaim} onBlur={() => onUpdate(proposal.id, {}, true)} onChange={(event) => onUpdate(proposal.id, { proposedClaim: event.target.value })} />
+                    </Field>
+                    <Field label="Evidence excerpt">
+                      <textarea className={inputClass} rows={3} value={proposal.evidenceExcerpt} onBlur={() => onUpdate(proposal.id, {}, true)} onChange={(event) => onUpdate(proposal.id, { evidenceExcerpt: event.target.value })} />
+                    </Field>
+                    <Field label="Source title">
+                      <input className={inputClass} value={proposal.sourceTitle} onChange={(event) => onUpdate(proposal.id, { sourceTitle: event.target.value })} />
+                    </Field>
+                    <Field label="Authors">
+                      <input className={inputClass} value={proposal.authors} onChange={(event) => onUpdate(proposal.id, { authors: event.target.value })} />
+                    </Field>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field label="Year">
+                        <input className={inputClass} value={proposal.year} onChange={(event) => onUpdate(proposal.id, { year: event.target.value })} />
+                      </Field>
+                      <Field label="DOI/URL">
+                        <input className={inputClass} value={proposal.doiOrUrl} onChange={(event) => onUpdate(proposal.id, { doiOrUrl: event.target.value })} />
+                      </Field>
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field label="Evidence strength">
+                        <select className={inputClass} value={proposal.evidenceStrength} onChange={(event) => onUpdate(proposal.id, { evidenceStrength: event.target.value as EvidenceProposal["evidenceStrength"] })}>
+                          {["Strong", "Moderate", "Weak", "Unsupported"].map((value) => <option key={value}>{value}</option>)}
+                        </select>
+                      </Field>
+                      <Field label="Claim type">
+                        <select className={inputClass} value={proposal.claimType} onChange={(event) => onUpdate(proposal.id, { claimType: event.target.value as EvidenceProposal["claimType"] })}>
+                          {["Direct evidence", "Inference", "Background", "Author's own result"].map((value) => <option key={value}>{value}</option>)}
+                        </select>
+                      </Field>
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field label="Retrieval source">
+                        <select className={inputClass} value={proposal.retrievalSource} onChange={(event) => onUpdate(proposal.id, { retrievalSource: event.target.value as EvidenceProposal["retrievalSource"] })}>
+                          {["RAG", "Uploaded PDF", "Dataset", "Manual"].map((value) => <option key={value}>{value}</option>)}
+                        </select>
+                      </Field>
+                      <Field label="Author verified">
+                        <select className={inputClass} value={proposal.authorVerified ? "Yes" : "No"} onChange={(event) => onUpdate(proposal.id, { authorVerified: event.target.value === "Yes", needsAuthorReview: event.target.value !== "Yes" })}>
+                          <option>Yes</option>
+                          <option>No</option>
+                        </select>
+                      </Field>
+                    </div>
+                    <Field label="Notes">
+                      <textarea className={inputClass} rows={3} value={proposal.notes} onBlur={() => onUpdate(proposal.id, {}, true)} onChange={(event) => onUpdate(proposal.id, { notes: event.target.value })} />
+                    </Field>
+                  </div>
+
+                  {validation.warnings.length > 0 ? (
+                    <div className="mt-4 grid gap-2">
+                      {validation.warnings.map((warning) => (
+                        <Notice key={warning} title="Needs review" tone="warning">{warning}</Notice>
+                      ))}
+                    </div>
+                  ) : null}
+                  {!validation.valid ? (
+                    <div className="mt-4 grid gap-2">
+                      {validation.errors.map((error) => (
+                        <Notice key={error} title="Cannot accept yet" tone="warning">{error}</Notice>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-end">
+                    <Button type="button" variant="subtle" onClick={() => onReject(proposal)} disabled={proposal.status === "Rejected" || proposal.status === "Accepted"}>Reject</Button>
+                    <Button type="button" onClick={() => onAccept(proposal)} disabled={!validation.valid || proposal.status === "Accepted" || proposal.status === "Rejected"}>
+                      Review complete: add to Evidence Matrix
+                    </Button>
+                  </div>
+                </CardBody>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function JournalChecklist({ items }: { items: ChecklistItem[] }) {

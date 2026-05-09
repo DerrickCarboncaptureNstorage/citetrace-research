@@ -4,6 +4,8 @@ export type ProjectStatus = "Planning" | "Drafting" | "Integrity Review" | "Read
 export type EvidenceStrength = "Strong" | "Moderate" | "Weak" | "Unsupported";
 export type ClaimType = "Direct evidence" | "Inference" | "Background" | "Author's own result";
 export type IssueSeverity = "High" | "Medium" | "Low";
+export type RetrievalSource = "RAG" | "Uploaded PDF" | "Dataset" | "Manual";
+export type EvidenceProposalStatus = "Draft" | "Accepted" | "Rejected";
 export type SourceType = "PDF" | "Dataset" | "Notes" | "Web" | "DOI" | "Manual";
 export type SourceVerificationStatus = "Unverified" | "Needs Review" | "Verified" | "Rejected";
 export type SourceIngestionStatus = "Registered" | "Uploaded" | "Extracted" | "Chunked" | "Failed" | "Needs Review";
@@ -65,6 +67,28 @@ export type EvidenceItem = {
   claimType: ClaimType;
   needsAuthorReview: boolean;
   notes: string;
+};
+
+export type EvidenceProposal = {
+  id: string;
+  projectId?: string;
+  sourceChunkId?: string;
+  proposedClaim: string;
+  sourceTitle: string;
+  authors: string;
+  year: string;
+  doiOrUrl: string;
+  evidenceExcerpt: string;
+  evidenceStrength: EvidenceStrength;
+  claimType: ClaimType;
+  retrievalSource: RetrievalSource;
+  authorVerificationRequired: boolean;
+  authorVerified: boolean;
+  needsAuthorReview: boolean;
+  notes: string;
+  status: EvidenceProposalStatus;
+  warnings: string[];
+  createdAt: string;
 };
 
 export type ManuscriptSection = {

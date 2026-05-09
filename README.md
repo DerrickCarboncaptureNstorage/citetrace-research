@@ -161,6 +161,19 @@ Phase 7 connects stored chunks to the embedding and retrieval foundation:
 
 Retrieval results are not manuscript claims. CiteTrace does not generate manuscript text, source claims, citations, DOIs, papers, or research conclusions in this phase.
 
+## Evidence Agent And Claim-To-Source Review
+
+Phase 8 adds a deterministic Evidence Agent workflow:
+
+- creates draft evidence proposals from retrieved chunks and source-grounded context packets
+- rejects candidates with missing source metadata or missing evidence excerpts
+- marks proposals as draft, unverified, and requiring author review by default
+- marks evidence as Weak when excerpts are short, DOI/URL is missing, or retrieval confidence is low
+- lets authors accept, edit, or reject proposed evidence items before they enter the Evidence Matrix
+- records audit events for Evidence Agent runs, proposal creation, edits, acceptances, and rejections
+
+Evidence Agent suggestions are not manuscript claims until reviewed and approved by the author. Phase 8 does not generate manuscript sections, unsupported claims, citations, DOIs, papers, sources, or research content.
+
 ## Project Structure
 
 ```text
@@ -185,12 +198,13 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Dashboard with Supabase-backed project loading and demo fallback
 - Validated new project form with authenticated Supabase persistence
 - Journal profile templates for Elsevier-style, Springer Nature-style, and generic academic journals
-- Project workspace with Overview, Journal Checklist, Evidence Matrix, Manuscript Sections, Integrity Review, and Audit Log
+- Project workspace with Overview, Source Library, RAG Pipeline, Evidence Agent, Journal Checklist, Evidence Matrix, Manuscript Sections, Integrity Review, and Audit Log
 - Editable evidence matrix with authenticated Supabase save action and local fallback when env vars are absent
 - Editable section-based manuscript editor with authenticated Supabase save action and local fallback when env vars are absent
 - Source Library tab with manual source metadata, real text/CSV/Markdown ingestion, PDF registration boundary, and chunk viewer
 - RAG Pipeline tab with ingestion, chunking, embedding, retrieval, and last-run status
 - Batch embedding and retrieval query workflow with visible source-grounded context packets
+- Evidence Agent review workflow that converts retrieved excerpts into draft, unverified evidence proposals
 - Deterministic integrity review that flags unsupported evidence, missing identifiers, weak evidence, empty sections, missing required statements, missing checklist items, and unapproved sections
 - Multi-agent TypeScript skeleton for LiteratureAgent, EvidenceAgent, DraftingAgent, IntegrityAgent, and JournalComplianceAgent
 
@@ -201,6 +215,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - PDF text extraction is not configured yet; uploaded PDFs are registered and clearly marked for review.
 - DOI lookup, drafting LLM, citation verification, and export pipeline are not implemented yet.
 - Drafting LLMs are not enabled; retrieval results and context packets remain author-reviewed inputs only.
+- Evidence Agent proposals are deterministic, excerpt-derived drafts and still require author verification before use.
 - Agent classes intentionally return: `Not implemented in MVP. Requires RAG/LLM integration.`
 - Journal profiles are starter templates and must be verified against each journal's current author instructions.
 - The integrity review is deterministic and should not be treated as a full AI review.
