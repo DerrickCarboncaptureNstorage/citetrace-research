@@ -1,4 +1,4 @@
-import type { AuditLogEvent, DocumentChunk, EvidenceItem, ManuscriptProject, ManuscriptSection, ProjectStatus, RagRun, RagRunStatus, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AuditLogEvent, ComplianceStatus, DocumentChunk, EvidenceItem, IssueSeverity, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ManuscriptSection, ProjectStatus, RagRun, RagRunStatus, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 
 type ProjectRow = {
   id: string;
@@ -105,6 +105,35 @@ type RagRunRow = {
   input?: Record<string, unknown> | null;
   output?: Record<string, unknown> | null;
   message?: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+type JournalComplianceReviewRow = {
+  id: string;
+  user_id?: string | null;
+  project_id: string;
+  journal_profile_key: string;
+  journal_profile_name: string;
+  status: string;
+  summary?: string | null;
+  issue_count?: number | null;
+  created_at: string;
+  updated_at: string;
+};
+
+type JournalComplianceIssueRow = {
+  id: string;
+  review_id?: string | null;
+  project_id?: string | null;
+  requirement_key: string;
+  requirement_name: string;
+  status: string;
+  severity: string;
+  explanation?: string | null;
+  recommended_action?: string | null;
+  profile_source?: string | null;
+  resolved?: boolean | null;
   created_at: string;
   updated_at: string;
 };
@@ -245,4 +274,54 @@ export function mapRagRun(row: RagRunRow): RagRun {
     createdAt: row.created_at,
     updatedAt: row.updated_at
   };
+}
+
+export function mapJournalComplianceIssue(row: JournalComplianceIssueRow): JournalComplianceIssue {
+  return {
+    id: row.id,
+    reviewId: row.review_id ?? undefined,
+    projectId: row.project_id ?? undefined,
+    requirementKey: row.requirement_key,
+    requirementName: row.requirement_name,
+    status: normalizeComplianceStatus(row.status),
+    severity: normalizeSeverity(row.severity),
+    explanation: row.explanation ?? "",
+    recommendedAction: row.recommended_action ?? "",
+    profileSource: row.profile_source ?? "",
+    resolved: row.resolved ?? false,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+export function mapJournalComplianceReview(row: JournalComplianceReviewRow, issues: JournalComplianceIssue[] = []): JournalComplianceReview {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    userId: row.user_id ?? undefined,
+    journalProfileId: row.journal_profile_key,
+    journalProfileName: row.journal_profile_name,
+    status: normalizeComplianceStatus(row.status),
+    summary: row.summary ?? "",
+    issueCount: row.issue_count ?? issues.filter((issue) => issue.status === "Missing" || issue.status === "Needs Review").length,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    issues
+  };
+}
+
+function normalizeComplianceStatus(value?: string | null): ComplianceStatus {
+  if (value === "Complete" || value === "Missing" || value === "Needs Review" || value === "Not Applicable") {
+    return value;
+  }
+
+  return "Needs Review";
+}
+
+function normalizeSeverity(value?: string | null): IssueSeverity {
+  if (value === "High" || value === "Medium" || value === "Low") {
+    return value;
+  }
+
+  return "Low";
 }

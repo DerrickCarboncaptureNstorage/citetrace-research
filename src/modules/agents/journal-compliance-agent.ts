@@ -1,0 +1,203 @@
+import type { AgentResult, ComplianceStatus, IssueSeverity, JournalComplianceIssue, JournalComplianceReview, JournalProfile, ManuscriptSection } from "@/modules/core/types";
+
+export type JournalComplianceAgentInput = {
+  projectId: string;
+  profile: JournalProfile;
+  sections: ManuscriptSection[];
+};
+
+type Rule = {
+  key: string;
+  name: string;
+  required: boolean;
+  severity: IssueSeverity;
+  explanation: string;
+  recommendedAction: string;
+  sectionNames?: string[];
+  notApplicableExplanation?: string;
+};
+
+export function runJournalComplianceAgent(input: JournalComplianceAgentInput): AgentResult<JournalComplianceReview> {
+  const now = new Date().toISOString();
+  const reviewId = crypto.randomUUID();
+  const issues = buildComplianceRules(input.profile).map((rule) => evaluateRule(rule, input, reviewId, now));
+  const actionableIssues = issues.filter((issue) => issue.status === "Missing" || issue.status === "Needs Review");
+  const missingHigh = actionableIssues.some((issue) => issue.status === "Missing" && issue.severity === "High");
+  const status: ComplianceStatus = missingHigh ? "Missing" : actionableIssues.length > 0 ? "Needs Review" : "Complete";
+
+  return {
+    agentName: "JournalComplianceAgent",
+    status: "completed",
+    message: `Journal compliance review completed against ${input.profile.name}. ${actionableIssues.length} items require author review.`,
+    data: {
+      id: reviewId,
+      projectId: input.projectId,
+      journalProfileId: input.profile.id,
+      journalProfileName: input.profile.name,
+      status,
+      summary: summarizeCompliance(status, actionableIssues.length, input.profile.name),
+      issueCount: actionableIssues.length,
+      createdAt: now,
+      updatedAt: now,
+      issues
+    }
+  };
+}
+
+export function evaluateJournalCompliance(input: JournalComplianceAgentInput) {
+  return runJournalComplianceAgent(input).data;
+}
+
+function buildComplianceRules(profile: JournalProfile): Rule[] {
+  return [
+    ...profile.recommendedStructure.map((sectionName): Rule => ({
+      key: `section-${slug(sectionName)}`,
+      name: `Required section: ${sectionName}`,
+      required: true,
+      severity: sectionName === "Title" || sectionName === "Abstract" || sectionName === "References" ? "High" : "Medium",
+      explanation: `${profile.name} starter profile recommends a ${sectionName} section.`,
+      recommendedAction: `Add or verify the ${sectionName} section using the current journal instructions.`,
+      sectionNames: sectionAliases(sectionName)
+    })),
+    {
+      key: "abstract-structure",
+      name: "Abstract presence and structure",
+      required: true,
+      severity: "High",
+      explanation: profile.abstractRequirements,
+      recommendedAction: "Draft the abstract and verify word count, headings, and abbreviation rules against the current journal guide.",
+      sectionNames: ["Abstract"]
+    },
+    {
+      key: "highlights",
+      name: "Highlights requirement",
+      required: profile.highlightsRequired,
+      severity: profile.highlightsRequired ? "Medium" : "Low",
+      explanation: profile.highlightsRequired ? "This starter profile requires highlights." : "Highlights are not required by this starter profile.",
+      recommendedAction: profile.highlightsRequired ? "Add author-approved highlights based only on verified evidence." : "Confirm the current journal guide before submission.",
+      sectionNames: ["Highlights"],
+      notApplicableExplanation: "Highlights are not required by this starter profile."
+    },
+    {
+      key: "graphical-abstract",
+      name: "Graphical abstract requirement",
+      required: profile.graphicalAbstractRequired,
+      severity: profile.graphicalAbstractRequired ? "Medium" : "Low",
+      explanation: profile.graphicalAbstractRequired ? "This starter profile requires a graphical abstract." : "Graphical abstract is optional or not required in this starter profile.",
+      recommendedAction: "Confirm journal-specific graphical abstract and artwork requirements.",
+      sectionNames: ["Graphical abstract"],
+      notApplicableExplanation: "Graphical abstract is not required by this starter profile."
+    },
+    statementRule("competing-interests", "Declaration of competing interests", profile.competingInterestsRequired, "Declaration of competing interests", "Add a complete declaration or a no-conflicts statement if accurate."),
+    statementRule("funding", "Funding statement", profile.fundingStatementRequired, "Funding statement", "Add funder names, grant numbers, and author verification."),
+    statementRule("data-availability", "Data availability statement", profile.dataAvailabilityRequired, "Data availability statement", "State where data can be accessed or why it cannot be shared."),
+    statementRule("ai-use-disclosure", "AI-use disclosure statement", profile.aiUseDisclosureRequired, "AI-use disclosure", "Describe AI assistance honestly and verify the current journal AI-use disclosure policy."),
+    {
+      key: "references",
+      name: "References section",
+      required: true,
+      severity: "High",
+      explanation: profile.referenceStyleNotes,
+      recommendedAction: "Add references and verify every source against the original work.",
+      sectionNames: ["References"]
+    },
+    {
+      key: "figure-table-captions",
+      name: "Figure/table caption requirements",
+      required: true,
+      severity: "Low",
+      explanation: profile.figureTableRules,
+      recommendedAction: "Review all figure and table captions, permissions, source notes, and in-text callouts.",
+      sectionNames: ["Figure captions", "Table captions"]
+    },
+    {
+      key: "ethics",
+      name: "Ethics statement requirement",
+      required: profile.ethicsStatementRequired,
+      severity: profile.ethicsStatementRequired ? "High" : "Low",
+      explanation: profile.ethicsStatementRequired ? "This starter profile requires an ethics statement." : "Ethics statement is not required by this starter profile unless the study context requires it.",
+      recommendedAction: "Add the applicable approval, exemption, or not-applicable statement when required.",
+      sectionNames: ["Ethics statement", "Declarations"],
+      notApplicableExplanation: "Ethics statement is not required by this starter profile."
+    },
+    {
+      key: "supplementary-material",
+      name: "Supplementary material notes",
+      required: true,
+      severity: "Low",
+      explanation: profile.supplementaryMaterialNotes,
+      recommendedAction: "Confirm whether supplementary files are present, needed, and cited consistently.",
+      sectionNames: ["Supplementary material", "Supplementary information"]
+    }
+  ];
+}
+
+function statementRule(key: string, name: string, required: boolean, sectionName: string, recommendedAction: string): Rule {
+  return {
+    key,
+    name,
+    required,
+    severity: required ? "High" : "Low",
+    explanation: `${name} requirement comes from the selected starter journal profile.`,
+    recommendedAction,
+    sectionNames: [sectionName, "Declarations"],
+    notApplicableExplanation: `${name} is not required by this starter profile.`
+  };
+}
+
+function evaluateRule(rule: Rule, input: JournalComplianceAgentInput, reviewId: string, now: string): JournalComplianceIssue {
+  const hasText = rule.sectionNames?.some((sectionName) => sectionHasText(input.sections, sectionName)) ?? false;
+  const status: ComplianceStatus = !rule.required ? "Not Applicable" : hasText ? "Needs Review" : "Missing";
+  const explanation = status === "Not Applicable" ? rule.notApplicableExplanation ?? rule.explanation : rule.explanation;
+
+  return {
+    id: crypto.randomUUID(),
+    reviewId,
+    projectId: input.projectId,
+    requirementKey: rule.key,
+    requirementName: rule.name,
+    status,
+    severity: status === "Not Applicable" ? "Low" : rule.severity,
+    explanation,
+    recommendedAction: status === "Not Applicable" ? "No action required from this starter profile. Confirm the current journal guide before submission." : rule.recommendedAction,
+    profileSource: input.profile.name,
+    resolved: status === "Not Applicable",
+    createdAt: now,
+    updatedAt: now
+  };
+}
+
+function sectionHasText(sections: ManuscriptSection[], name: string) {
+  const normalizedName = normalize(name);
+  return sections.some((section) => {
+    const sectionName = normalize(section.name);
+    return sectionName === normalizedName || sectionName.includes(normalizedName) || normalizedName.includes(sectionName);
+  });
+}
+
+function sectionAliases(sectionName: string) {
+  const aliases: Record<string, string[]> = {
+    "Literature Review / Background": ["Literature Review / Background", "Literature Review", "Background"],
+    Background: ["Background", "Literature Review / Background"],
+    "Data availability": ["Data availability", "Data availability statement"],
+    Declarations: ["Declarations", "Declaration of competing interests", "Funding statement", "AI-use disclosure"]
+  };
+
+  return aliases[sectionName] ?? [sectionName];
+}
+
+function summarizeCompliance(status: ComplianceStatus, issueCount: number, profileName: string) {
+  if (status === "Complete") {
+    return `No missing deterministic compliance items found for ${profileName}. Author verification is still required.`;
+  }
+
+  return `${issueCount} deterministic compliance items require attention for ${profileName}.`;
+}
+
+function slug(value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+
+function normalize(value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}

@@ -1,15 +1,16 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { AuditLogEvent, DocumentChunk, EvidenceItem, ManuscriptProject, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
+import type { AuditLogEvent, ComplianceStatus, DocumentChunk, EvidenceItem, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { journalProfiles } from "@/modules/journals/profiles";
 import type { NewProjectInput } from "@/modules/projects/schemas";
 import { initialManuscriptSections } from "@/modules/projects/mock-data";
+import { runJournalComplianceAgent } from "@/modules/agents/journal-compliance-agent";
 import { MvpChunkingService, MvpMetadataExtractionService, MvpTextExtractionService, inferSourceType } from "@/modules/rag/ingestion";
 import { MockEmbeddingProvider, getDefaultEmbeddingProvider } from "@/modules/rag/embeddings";
 import { SupabaseRetrievalService, buildContextPacket, deterministicVectorSearch, keywordFallbackSearch } from "@/modules/rag/retrieval";
-import { mapDocumentChunk, mapProject, mapSourceDocument } from "./mappers";
+import { mapDocumentChunk, mapJournalComplianceIssue, mapJournalComplianceReview, mapProject, mapSourceDocument } from "./mappers";
 
 type PersistenceActionResult<T = unknown> = {
   ok: boolean;
@@ -491,6 +492,110 @@ export async function runRetrievalQueryAction(
     data: { matches, contextPacket },
     message: result.status === "completed" ? `Retrieval returned ${matches.length} chunks.` : result.message
   };
+}
+
+export async function runJournalComplianceReviewAction(projectId: string, profileId: string, sections: ManuscriptSection[]): Promise<PersistenceActionResult<JournalComplianceReview>> {
+  const profile = journalProfiles.find((item) => item.id === profileId) ?? journalProfiles[2];
+  const result = runJournalComplianceAgent({ projectId, profile, sections });
+  if (!result.data) {
+    return { ok: false, mode: "mock", message: result.message };
+  }
+
+  const review = result.data;
+  const { supabase, userId, message } = await requireSupabaseUser();
+  if (!supabase || !userId) {
+    return { ok: true, mode: "mock", data: review, message: `${result.message} ${message}`.trim() };
+  }
+
+  const { data: reviewRow, error: reviewError } = await supabase
+    .from("journal_compliance_reviews")
+    .insert({
+      id: review.id,
+      user_id: userId,
+      project_id: projectId,
+      journal_profile_key: profile.id,
+      journal_profile_name: profile.name,
+      status: review.status,
+      summary: review.summary,
+      issue_count: review.issueCount,
+      metadata: { publisher_style: profile.publisherStyle }
+    })
+    .select("*")
+    .single();
+
+  if (reviewError || !reviewRow) {
+    return { ok: false, mode: "supabase", message: `Journal compliance review save failed: ${reviewError?.message ?? "No row returned"}` };
+  }
+
+  const issueRows = review.issues.map((issue) => ({
+    id: issue.id,
+    user_id: userId,
+    project_id: projectId,
+    review_id: reviewRow.id,
+    requirement_key: issue.requirementKey,
+    requirement_name: issue.requirementName,
+    status: issue.status,
+    severity: issue.severity,
+    explanation: issue.explanation,
+    recommended_action: issue.recommendedAction,
+    profile_source: issue.profileSource,
+    resolved: issue.resolved,
+    metadata: {}
+  }));
+
+  const { data: insertedIssues, error: issueError } = await supabase
+    .from("journal_compliance_issues")
+    .insert(issueRows)
+    .select("*");
+
+  if (issueError) {
+    return { ok: false, mode: "supabase", message: `Journal compliance issue save failed: ${issueError.message}` };
+  }
+
+  await appendAuditLog(projectId, "journal compliance review run", result.message, userId);
+  for (const issue of review.issues.filter((item) => item.status === "Missing" || item.status === "Needs Review")) {
+    await appendAuditLog(projectId, "compliance issue created", `${issue.requirementName}: ${issue.status}.`, userId);
+  }
+
+  revalidatePath(`/projects/${projectId}`);
+  const mappedIssues = insertedIssues?.map(mapJournalComplianceIssue) ?? [];
+  return {
+    ok: true,
+    mode: "supabase",
+    data: mapJournalComplianceReview(reviewRow, mappedIssues),
+    message: result.message
+  };
+}
+
+export async function updateComplianceIssueStatusAction(projectId: string, issueId: string, status: ComplianceStatus): Promise<PersistenceActionResult<JournalComplianceIssue>> {
+  const { supabase, userId, message } = await requireSupabaseUser();
+  if (!supabase || !userId) {
+    return { ok: false, mode: "mock", message };
+  }
+
+  const { data, error } = await supabase
+    .from("journal_compliance_issues")
+    .update({
+      status,
+      resolved: status === "Complete" || status === "Not Applicable",
+      updated_at: new Date().toISOString()
+    })
+    .eq("id", issueId)
+    .eq("project_id", projectId)
+    .eq("user_id", userId)
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    return { ok: false, mode: "supabase", message: `Compliance issue update failed: ${error?.message ?? "No row returned"}` };
+  }
+
+  if (status === "Complete" || status === "Not Applicable") {
+    await appendAuditLog(projectId, "compliance issue resolved", `${data.requirement_name} marked ${status}.`, userId);
+  }
+
+  revalidatePath(`/projects/${projectId}`);
+  return { ok: true, mode: "supabase", data: mapJournalComplianceIssue(data), message: "Compliance issue updated." };
 }
 
 export async function appendAuditLogAction(projectId: string, event: Pick<AuditLogEvent, "action" | "details" | "actor">): Promise<PersistenceActionResult> {

@@ -71,6 +71,7 @@ supabase/migrations/0004_source_library_rag_foundation.sql
 supabase/migrations/0005_embeddings_pgvector_retrieval.sql
 supabase/migrations/0006_source_ingestion_upload_chunking.sql
 supabase/migrations/0007_embedding_generation_retrieval_runs.sql
+supabase/migrations/0008_journal_compliance_reviews.sql
 ```
 
 The schema is RLS-ready. User-owned tables include `user_id` fields and policies that scope access to `auth.uid()`.
@@ -174,6 +175,21 @@ Phase 8 adds a deterministic Evidence Agent workflow:
 
 Evidence Agent suggestions are not manuscript claims until reviewed and approved by the author. Phase 8 does not generate manuscript sections, unsupported claims, citations, DOIs, papers, sources, or research content.
 
+## Journal Compliance Agent
+
+Phase 9 adds a deterministic Journal Compliance Agent:
+
+- evaluates manuscript projects against the selected starter journal profile
+- checks recommended sections, abstract presence/structure, highlights, graphical abstract, declarations, funding, data availability, AI-use disclosure, references, figure/table captions, ethics, and supplementary material notes
+- returns status values: Complete, Missing, Needs Review, and Not Applicable
+- returns severity values: High, Medium, and Low
+- provides recommended action for each finding
+- saves and loads latest compliance review results through Supabase when authenticated
+- supports demo fallback when Supabase is not configured
+- records audit events for review runs, issue creation, issue resolution, and compliance review profile changes
+
+The agent uses only the existing CiteTrace starter journal profiles. It does not invent journal rules, citations, DOIs, papers, sources, or research content.
+
 ## Project Structure
 
 ```text
@@ -198,13 +214,14 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Dashboard with Supabase-backed project loading and demo fallback
 - Validated new project form with authenticated Supabase persistence
 - Journal profile templates for Elsevier-style, Springer Nature-style, and generic academic journals
-- Project workspace with Overview, Source Library, RAG Pipeline, Evidence Agent, Journal Checklist, Evidence Matrix, Manuscript Sections, Integrity Review, and Audit Log
+- Project workspace with Overview, Source Library, RAG Pipeline, Evidence Agent, Journal Compliance, Journal Checklist, Evidence Matrix, Manuscript Sections, Integrity Review, and Audit Log
 - Editable evidence matrix with authenticated Supabase save action and local fallback when env vars are absent
 - Editable section-based manuscript editor with authenticated Supabase save action and local fallback when env vars are absent
 - Source Library tab with manual source metadata, real text/CSV/Markdown ingestion, PDF registration boundary, and chunk viewer
 - RAG Pipeline tab with ingestion, chunking, embedding, retrieval, and last-run status
 - Batch embedding and retrieval query workflow with visible source-grounded context packets
 - Evidence Agent review workflow that converts retrieved excerpts into draft, unverified evidence proposals
+- Journal Compliance Agent workflow with deterministic profile-based findings and Supabase persistence
 - Deterministic integrity review that flags unsupported evidence, missing identifiers, weak evidence, empty sections, missing required statements, missing checklist items, and unapproved sections
 - Multi-agent TypeScript skeleton for LiteratureAgent, EvidenceAgent, DraftingAgent, IntegrityAgent, and JournalComplianceAgent
 
@@ -216,6 +233,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - DOI lookup, drafting LLM, citation verification, and export pipeline are not implemented yet.
 - Drafting LLMs are not enabled; retrieval results and context packets remain author-reviewed inputs only.
 - Evidence Agent proposals are deterministic, excerpt-derived drafts and still require author verification before use.
+- Journal compliance findings are based on starter profiles and must be verified against current journal author instructions.
 - Agent classes intentionally return: `Not implemented in MVP. Requires RAG/LLM integration.`
 - Journal profiles are starter templates and must be verified against each journal's current author instructions.
 - The integrity review is deterministic and should not be treated as a full AI review.

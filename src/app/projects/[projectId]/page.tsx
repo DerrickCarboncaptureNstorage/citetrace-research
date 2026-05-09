@@ -38,6 +38,7 @@ export default async function ProjectWorkspacePage({ params }: { params: Promise
             initialAuditEvents={workspaceResult.data.auditEvents}
             initialSourceDocuments={workspaceResult.data.sourceDocuments}
             initialDocumentChunks={workspaceResult.data.documentChunks}
+            initialComplianceReview={workspaceResult.data.complianceReview}
             initialRagPipelineStatus={workspaceResult.data.ragPipelineStatus}
             persistenceMode={workspaceResult.mode}
             persistenceNotice={workspaceResult.notice ?? projectResult.notice}

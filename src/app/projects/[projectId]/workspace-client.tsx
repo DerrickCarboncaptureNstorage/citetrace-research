@@ -25,14 +25,15 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Notice } from "@/components/ui/notice";
 import { formatDate } from "@/lib/utils";
-import type { AuditLogEvent, ChecklistItem, DocumentChunk, EvidenceItem, EvidenceProposal, ManuscriptProject, RagPipelineStatus, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AuditLogEvent, ChecklistItem, ComplianceStatus, DocumentChunk, EvidenceItem, EvidenceProposal, JournalComplianceReview, ManuscriptProject, RagPipelineStatus, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 import { runEvidenceAgent, proposalToEvidenceItem, validateEvidenceProposal } from "@/modules/agents/evidence-agent";
 import { runDeterministicIntegrityReview } from "@/modules/integrity/integrity-checker";
 import { buildJournalChecklist } from "@/modules/journals/checklist";
+import { journalProfiles } from "@/modules/journals/profiles";
 import type { JournalProfile } from "@/modules/core/types";
-import { appendAuditLogAction, generateEmbeddingsForProjectAction, generateEmbeddingsForSourceAction, ingestSourceFileAction, runRetrievalQueryAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction } from "@/modules/persistence/actions";
+import { appendAuditLogAction, generateEmbeddingsForProjectAction, generateEmbeddingsForSourceAction, ingestSourceFileAction, runJournalComplianceReviewAction, runRetrievalQueryAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction, updateComplianceIssueStatusAction } from "@/modules/persistence/actions";
 
-const tabs = ["Overview", "Source Library", "RAG Pipeline", "Evidence Agent", "Journal Checklist", "Evidence Matrix", "Manuscript Sections", "Integrity Review", "Audit Log"] as const;
+const tabs = ["Overview", "Source Library", "RAG Pipeline", "Evidence Agent", "Journal Compliance", "Journal Checklist", "Evidence Matrix", "Manuscript Sections", "Integrity Review", "Audit Log"] as const;
 type Tab = (typeof tabs)[number];
 
 const tabIcons: Record<Tab, React.ComponentType<{ className?: string }>> = {
@@ -40,6 +41,7 @@ const tabIcons: Record<Tab, React.ComponentType<{ className?: string }>> = {
   "Source Library": Upload,
   "RAG Pipeline": Network,
   "Evidence Agent": Bot,
+  "Journal Compliance": ClipboardCheck,
   "Journal Checklist": ListChecks,
   "Evidence Matrix": TableProperties,
   "Manuscript Sections": FileText,
@@ -57,6 +59,7 @@ export function WorkspaceClient({
   initialAuditEvents,
   initialSourceDocuments,
   initialDocumentChunks,
+  initialComplianceReview,
   initialRagPipelineStatus,
   persistenceMode,
   persistenceNotice
@@ -68,6 +71,7 @@ export function WorkspaceClient({
   initialAuditEvents: AuditLogEvent[];
   initialSourceDocuments: SourceDocument[];
   initialDocumentChunks: DocumentChunk[];
+  initialComplianceReview?: JournalComplianceReview;
   initialRagPipelineStatus: RagPipelineStatus;
   persistenceMode: PersistenceMode;
   persistenceNotice?: string;
@@ -82,6 +86,8 @@ export function WorkspaceClient({
   const [contextPacket, setContextPacket] = useState<SourceGroundedContextPacket | null>(null);
   const [evidenceProposals, setEvidenceProposals] = useState<EvidenceProposal[]>([]);
   const [rejectedProposalReasons, setRejectedProposalReasons] = useState<Array<{ matchId: string; reason: string }>>([]);
+  const [complianceProfileId, setComplianceProfileId] = useState(profile.id);
+  const [complianceReview, setComplianceReview] = useState<JournalComplianceReview | undefined>(initialComplianceReview);
   const [statusMessage, setStatusMessage] = useState<string | null>(persistenceNotice ?? null);
   const [isPending, startTransition] = useTransition();
 
@@ -216,6 +222,50 @@ export function WorkspaceClient({
     addAudit("evidence item rejected", `Evidence proposal from ${proposal.sourceTitle} rejected before acceptance.`);
   };
 
+  const changeComplianceProfile = (profileId: string) => {
+    const selected = journalProfiles.find((item) => item.id === profileId) ?? profile;
+    setComplianceProfileId(selected.id);
+    setStatusMessage(`Journal compliance review profile changed to ${selected.name}. Run a new review to update results.`);
+    addAudit("journal profile changed", `Compliance review profile changed to ${selected.name}.`);
+  };
+
+  const runComplianceReview = () => {
+    startTransition(async () => {
+      const result = await runJournalComplianceReviewAction(project.id, complianceProfileId, sections);
+      setStatusMessage(result.message);
+      if (result.data) {
+        setComplianceReview(result.data);
+        addAudit("journal compliance review run", result.message, false);
+        result.data.issues
+          .filter((issue) => issue.status === "Missing" || issue.status === "Needs Review")
+          .forEach((issue) => addAudit("compliance issue created", `${issue.requirementName}: ${issue.status}.`, false));
+      }
+    });
+  };
+
+  const updateComplianceIssue = (issueId: string, status: ComplianceStatus) => {
+    if (!complianceReview) return;
+
+    const updatedIssues = complianceReview.issues.map((issue) => (
+      issue.id === issueId
+        ? { ...issue, status, resolved: status === "Complete" || status === "Not Applicable", updatedAt: new Date().toISOString() }
+        : issue
+    ));
+    setComplianceReview({ ...complianceReview, issues: updatedIssues });
+    if (status === "Complete" || status === "Not Applicable") {
+      addAudit("compliance issue resolved", `Compliance issue marked ${status}.`, false);
+    }
+
+    if (persistenceMode === "supabase") {
+      startTransition(async () => {
+        const result = await updateComplianceIssueStatusAction(project.id, issueId, status);
+        setStatusMessage(result.message);
+      });
+    } else {
+      setStatusMessage("Compliance issue updated locally in demo mode.");
+    }
+  };
+
   return (
     <div>
       <Notice title={persistenceMode === "supabase" ? "Supabase persistence" : "Demo fallback mode"} tone={persistenceMode === "supabase" ? "safety" : "info"} className="mb-5">
@@ -241,6 +291,7 @@ export function WorkspaceClient({
         {activeTab === "Source Library" ? <SourceLibrary projectId={project.id} sources={sourceDocuments} chunks={documentChunks} setSources={setSourceDocuments} setChunks={setDocumentChunks} onAudit={addAudit} onSave={saveSources} onEmbedSource={embedSource} isSaving={isPending} startTransition={startTransition} setStatusMessage={setStatusMessage} persistenceMode={persistenceMode} /> : null}
         {activeTab === "RAG Pipeline" ? <RagPipelinePanel status={ragPipelineStatus} sourceCount={sourceDocuments.length} chunks={documentChunks} matches={retrievalMatches} contextPacket={contextPacket} onEmbedProject={embedProject} onRunRetrieval={runRetrieval} isPending={isPending} persistenceMode={persistenceMode} /> : null}
         {activeTab === "Evidence Agent" ? <EvidenceAgentPanel matches={retrievalMatches} contextPacket={contextPacket} proposals={evidenceProposals} rejected={rejectedProposalReasons} onRun={runEvidenceProposalGeneration} onUpdate={updateEvidenceProposal} onAccept={acceptEvidenceProposal} onReject={rejectEvidenceProposal} /> : null}
+        {activeTab === "Journal Compliance" ? <JournalCompliancePanel profileId={complianceProfileId} review={complianceReview} isPending={isPending} onProfileChange={changeComplianceProfile} onRun={runComplianceReview} onUpdateIssue={updateComplianceIssue} /> : null}
         {activeTab === "Journal Checklist" ? <JournalChecklist items={checklistItems} /> : null}
         {activeTab === "Evidence Matrix" ? <EvidenceMatrix items={evidenceItems} setItems={setEvidenceItems} onAudit={addAudit} onSave={saveEvidence} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
         {activeTab === "Manuscript Sections" ? <SectionEditor sections={sections} setSections={setSections} onAudit={addAudit} onSave={saveSections} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
@@ -1051,6 +1102,127 @@ function EvidenceAgentPanel({
       )}
     </div>
   );
+}
+
+function JournalCompliancePanel({
+  profileId,
+  review,
+  isPending,
+  onProfileChange,
+  onRun,
+  onUpdateIssue
+}: {
+  profileId: string;
+  review?: JournalComplianceReview;
+  isPending: boolean;
+  onProfileChange: (profileId: string) => void;
+  onRun: () => void;
+  onUpdateIssue: (issueId: string, status: ComplianceStatus) => void;
+}) {
+  const missing = review?.issues.filter((issue) => issue.status === "Missing").length ?? 0;
+  const needsReview = review?.issues.filter((issue) => issue.status === "Needs Review").length ?? 0;
+  const complete = review?.issues.filter((issue) => issue.status === "Complete").length ?? 0;
+  const notApplicable = review?.issues.filter((issue) => issue.status === "Not Applicable").length ?? 0;
+
+  return (
+    <div className="grid gap-5">
+      <Notice title="Journal rules must be verified by the author" tone="safety">
+        This deterministic review uses only CiteTrace starter journal profiles. It does not invent journal rules and does not replace checking the current author instructions.
+      </Notice>
+
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+            <div>
+              <h2 className="text-xl font-semibold">Journal Compliance Agent</h2>
+              <p className="mt-1 text-sm text-slate-600">Evaluate required sections, declarations, disclosure statements, references, captions, ethics, and supplementary material notes.</p>
+            </div>
+            <div className="grid w-full gap-3 sm:grid-cols-[1fr_auto] lg:w-auto">
+              <Field label="Review profile">
+                <select className={inputClass} value={profileId} onChange={(event) => onProfileChange(event.target.value)}>
+                  {journalProfiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
+                </select>
+              </Field>
+              <div className="flex items-end">
+                <Button type="button" onClick={onRun} disabled={isPending} className="w-full">
+                  <ClipboardCheck className="h-4 w-4" />
+                  {isPending ? "Reviewing..." : "Run compliance review"}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </CardHeader>
+        <CardBody>
+          <div className="grid gap-3 sm:grid-cols-4">
+            <SeverityMetric label="Missing" value={missing} tone="danger" />
+            <SeverityMetric label="Needs Review" value={needsReview} tone="warn" />
+            <SeverityMetric label="Complete" value={complete} tone="neutral" />
+            <SeverityMetric label="Not Applicable" value={notApplicable} tone="neutral" />
+          </div>
+          {review ? (
+            <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone={complianceTone(review.status)}>{review.status}</Badge>
+                <Badge tone="info">{review.journalProfileName}</Badge>
+                <span className="text-sm text-slate-500">Updated {formatDate(review.updatedAt)}</span>
+              </div>
+              <p className="mt-2 text-sm leading-6 text-slate-600">{review.summary}</p>
+            </div>
+          ) : (
+            <Notice title="No compliance review yet" tone="info" className="mt-4">
+              Run the Journal Compliance Agent to create a deterministic review from the selected starter journal profile.
+            </Notice>
+          )}
+        </CardBody>
+      </Card>
+
+      {review ? (
+        <Card>
+          <CardHeader>
+            <h2 className="text-xl font-semibold">Compliance findings</h2>
+            <p className="mt-1 text-sm text-slate-600">Each finding is deterministic and profile-based. Mark items complete only after author review.</p>
+          </CardHeader>
+          <CardBody>
+            <div className="grid gap-3">
+              {review.issues.map((issue) => (
+                <div key={issue.id} className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+                  <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                    <div>
+                      <h3 className="font-semibold text-ink">{issue.requirementName}</h3>
+                      <p className="mt-1 text-sm leading-6 text-slate-600">{issue.explanation}</p>
+                      <p className="mt-2 text-sm font-medium text-ink">{issue.recommendedAction}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-2 lg:justify-end">
+                      <Badge tone={complianceTone(issue.status)}>{issue.status}</Badge>
+                      <Badge tone={issue.severity === "High" ? "danger" : issue.severity === "Medium" ? "warn" : "neutral"}>{issue.severity}</Badge>
+                    </div>
+                  </div>
+                  <div className="mt-4 grid gap-3 sm:grid-cols-[220px_1fr] sm:items-end">
+                    <Field label="Resolution status">
+                      <select className={inputClass} value={issue.status} onChange={(event) => onUpdateIssue(issue.id, event.target.value as ComplianceStatus)}>
+                        {["Complete", "Missing", "Needs Review", "Not Applicable"].map((status) => <option key={status}>{status}</option>)}
+                      </select>
+                    </Field>
+                    <p className="text-sm text-slate-500">
+                      Profile source: {issue.profileSource}. {issue.resolved ? "Marked resolved." : "Author action still required."}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </CardBody>
+        </Card>
+      ) : null}
+    </div>
+  );
+}
+
+function complianceTone(status: ComplianceStatus): "good" | "warn" | "danger" | "neutral" | "info" {
+  if (status === "Complete") return "good";
+  if (status === "Missing") return "danger";
+  if (status === "Needs Review") return "warn";
+  if (status === "Not Applicable") return "neutral";
+  return "info";
 }
 
 function JournalChecklist({ items }: { items: ChecklistItem[] }) {

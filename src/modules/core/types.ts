@@ -4,6 +4,7 @@ export type ProjectStatus = "Planning" | "Drafting" | "Integrity Review" | "Read
 export type EvidenceStrength = "Strong" | "Moderate" | "Weak" | "Unsupported";
 export type ClaimType = "Direct evidence" | "Inference" | "Background" | "Author's own result";
 export type IssueSeverity = "High" | "Medium" | "Low";
+export type ComplianceStatus = "Complete" | "Missing" | "Needs Review" | "Not Applicable";
 export type RetrievalSource = "RAG" | "Uploaded PDF" | "Dataset" | "Manual";
 export type EvidenceProposalStatus = "Draft" | "Accepted" | "Rejected";
 export type SourceType = "PDF" | "Dataset" | "Notes" | "Web" | "DOI" | "Manual";
@@ -126,6 +127,36 @@ export type AgentResult<T = unknown> = {
   status: "not_implemented" | "completed";
   message: string;
   data: T | null;
+};
+
+export type JournalComplianceIssue = {
+  id: string;
+  reviewId?: string;
+  projectId?: string;
+  requirementKey: string;
+  requirementName: string;
+  status: ComplianceStatus;
+  severity: IssueSeverity;
+  explanation: string;
+  recommendedAction: string;
+  profileSource: string;
+  resolved: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type JournalComplianceReview = {
+  id: string;
+  projectId: string;
+  userId?: string;
+  journalProfileId: string;
+  journalProfileName: string;
+  status: ComplianceStatus;
+  summary: string;
+  issueCount: number;
+  createdAt: string;
+  updatedAt: string;
+  issues: JournalComplianceIssue[];
 };
 
 export type SourceDocument = {

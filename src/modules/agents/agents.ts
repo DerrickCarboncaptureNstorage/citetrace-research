@@ -1,5 +1,6 @@
 import type { AgentResult } from "@/modules/core/types";
 import { runEvidenceAgent } from "./evidence-agent";
+import { runJournalComplianceAgent } from "./journal-compliance-agent";
 
 const mvpMessage = "Not implemented in MVP. Requires RAG/LLM integration.";
 
@@ -26,4 +27,4 @@ export const LiteratureAgent = new MvpAgent<unknown, unknown>("LiteratureAgent")
 export const EvidenceAgent = { name: "EvidenceAgent", run: runEvidenceAgent };
 export const DraftingAgent = new MvpAgent<unknown, unknown>("DraftingAgent");
 export const IntegrityAgent = new MvpAgent<unknown, unknown>("IntegrityAgent");
-export const JournalComplianceAgent = new MvpAgent<unknown, unknown>("JournalComplianceAgent");
+export const JournalComplianceAgent = { name: "JournalComplianceAgent", run: runJournalComplianceAgent };
