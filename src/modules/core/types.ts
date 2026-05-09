@@ -213,6 +213,14 @@ export type AiUseDisclosureRecord = {
   updatedAt: string;
 };
 
+export type ExportPackRisk = {
+  id: string;
+  severity: IssueSeverity;
+  category: "Evidence" | "Source Library" | "Journal Compliance" | "Responsible AI" | "Integrity Review" | "Audit";
+  title: string;
+  recommendedAction: string;
+};
+
 export type SourceDocument = {
   id: string;
   projectId?: string;
@@ -358,6 +366,41 @@ export type EvidencePassport = {
     lastEventAt?: string;
   };
   warnings: string[];
+};
+
+export type ResearchIntegrityExportPack = {
+  id: string;
+  projectId: string;
+  generatedAt: string;
+  label: "Research integrity support document, not a guarantee of publication or peer-review acceptance.";
+  projectSummary: Pick<ManuscriptProject, "title" | "researchField" | "articleType" | "targetJournal" | "keywords" | "status" | "updatedAt">;
+  journalProfileName: string;
+  researchFieldProfileName: string;
+  sourceSummary: {
+    totalSources: number;
+    verifiedSources: number;
+    sourcesNeedingReview: number;
+    chunkCount: number;
+  };
+  evidenceSummary: {
+    totalEvidenceRows: number;
+    unsupportedRows: number;
+    weakRows: number;
+    rowsNeedingAuthorReview: number;
+    rowsMissingCitationLocator: number;
+  };
+  evidenceRows: EvidenceItem[];
+  evidencePassport?: EvidencePassport;
+  aiDisclosure?: AiUseDisclosureRecord;
+  complianceReview?: JournalComplianceReview;
+  integrityReview?: IntegrityReviewResult;
+  auditLogSummary: {
+    eventCount: number;
+    lastEventAt?: string;
+    recentEvents: AuditLogEvent[];
+  };
+  unresolvedRisks: ExportPackRisk[];
+  summaryText: string;
 };
 
 export type RagPipelineStatus = {

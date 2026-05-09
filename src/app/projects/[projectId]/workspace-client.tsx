@@ -7,8 +7,11 @@ import {
   ChevronDown,
   CheckCircle2,
   ClipboardCheck,
+  Copy,
   Database,
+  Eye,
   FileArchive,
+  FileDown,
   FileText,
   FileUp,
   History,
@@ -16,6 +19,7 @@ import {
   ListChecks,
   Network,
   Plus,
+  Printer,
   ShieldCheck,
   Sparkles,
   TableProperties,
@@ -27,16 +31,18 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Notice } from "@/components/ui/notice";
 import { formatDate } from "@/lib/utils";
-import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityCategory, IntegrityReviewResult, IssueSeverity, JournalComplianceReview, ManuscriptProject, RagPipelineStatus, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityCategory, IntegrityReviewResult, IssueSeverity, JournalComplianceReview, ManuscriptProject, RagPipelineStatus, ResearchIntegrityExportPack, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 import { runEvidenceAgent, proposalToEvidenceItem, validateEvidenceProposal } from "@/modules/agents/evidence-agent";
 import { runIntegrityAgentReview } from "@/modules/integrity/integrity-checker";
 import { defaultAiDisclosureAnswers, deriveAiDisclosureStatus, generateAiUseDisclosureStatement, getAiUseLabels } from "@/modules/disclosure/ai-disclosure";
+import { generateResearchIntegrityExportPack } from "@/modules/export-pack/export-pack";
+import { getResearchFieldProfile } from "@/modules/fields/profiles";
 import { buildJournalChecklist } from "@/modules/journals/checklist";
 import { journalProfiles } from "@/modules/journals/profiles";
 import type { JournalProfile } from "@/modules/core/types";
 import { appendAuditLogAction, generateEmbeddingsForProjectAction, generateEmbeddingsForSourceAction, generateEvidencePassportAction, ingestSourceFileAction, runIntegrityReviewAction, runJournalComplianceReviewAction, runRetrievalQueryAction, saveAiDisclosureAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction, updateComplianceIssueStatusAction } from "@/modules/persistence/actions";
 
-const tabs = ["Overview", "Source Library", "RAG Pipeline", "Evidence Agent", "AI Disclosure", "Journal Compliance", "Journal Checklist", "Evidence Matrix", "Manuscript Sections", "Integrity Review", "Evidence Passport", "Audit Log"] as const;
+const tabs = ["Overview", "Source Library", "RAG Pipeline", "Evidence Agent", "AI Disclosure", "Journal Compliance", "Journal Checklist", "Evidence Matrix", "Manuscript Sections", "Integrity Review", "Evidence Passport", "Export Pack", "Audit Log"] as const;
 type Tab = (typeof tabs)[number];
 
 const tabIcons: Record<Tab, React.ComponentType<{ className?: string }>> = {
@@ -51,6 +57,7 @@ const tabIcons: Record<Tab, React.ComponentType<{ className?: string }>> = {
   "Manuscript Sections": FileText,
   "Integrity Review": ShieldCheck,
   "Evidence Passport": FileArchive,
+  "Export Pack": FileDown,
   "Audit Log": History
 };
 
@@ -101,6 +108,7 @@ export function WorkspaceClient({
   const [complianceReview, setComplianceReview] = useState<JournalComplianceReview | undefined>(initialComplianceReview);
   const [aiDisclosure, setAiDisclosure] = useState<AiUseDisclosureRecord | undefined>(initialAiDisclosure);
   const [evidencePassport, setEvidencePassport] = useState<EvidencePassport | undefined>(initialEvidencePassport);
+  const [exportPack, setExportPack] = useState<ResearchIntegrityExportPack | undefined>();
   const [integrityReview, setIntegrityReview] = useState<IntegrityReviewResult>(() => initialIntegrityReview ?? runIntegrityAgentReview({
     projectId: project.id,
     evidenceItems: initialEvidenceItems,
@@ -116,6 +124,7 @@ export function WorkspaceClient({
 
   const checklistItems = useMemo(() => buildJournalChecklist(profile, sections), [profile, sections]);
   const ragPipelineStatus = useMemo(() => deriveRagPipelineStatus(initialRagPipelineStatus, sourceDocuments, documentChunks), [initialRagPipelineStatus, sourceDocuments, documentChunks]);
+  const currentJournalProfile = useMemo(() => journalProfiles.find((item) => item.id === complianceProfileId) ?? profile, [complianceProfileId, profile]);
 
   const addAudit = (action: string, details: string, persist = true) => {
     const event = { id: crypto.randomUUID(), action, actor: "Author", details, createdAt: new Date().toISOString(), projectId: project.id };
@@ -346,12 +355,66 @@ export function WorkspaceClient({
     });
   };
 
+  const previewExportPack = () => {
+    const pack = generateResearchIntegrityExportPack({
+      project,
+      journalProfile: currentJournalProfile,
+      researchFieldProfile: getResearchFieldProfile(project.researchField),
+      sourceDocuments,
+      documentChunks,
+      evidenceItems,
+      evidencePassport,
+      aiDisclosure,
+      complianceReview,
+      integrityReview,
+      auditEvents
+    });
+    setExportPack(pack);
+    setStatusMessage("Research Integrity Export Pack preview generated. Review before printing or sharing.");
+    addAudit("export pack previewed", "Research Integrity Export Pack preview generated for author review.");
+  };
+
+  const printExportPack = () => {
+    if (!exportPack) {
+      previewExportPack();
+    }
+    addAudit("export pack generated", "Research Integrity Export Pack sent to browser print/save as PDF.");
+    window.setTimeout(() => window.print(), 50);
+  };
+
+  const copyExportPackSummary = () => {
+    const pack = exportPack ?? generateResearchIntegrityExportPack({
+      project,
+      journalProfile: currentJournalProfile,
+      researchFieldProfile: getResearchFieldProfile(project.researchField),
+      sourceDocuments,
+      documentChunks,
+      evidenceItems,
+      evidencePassport,
+      aiDisclosure,
+      complianceReview,
+      integrityReview,
+      auditEvents
+    });
+    setExportPack(pack);
+    if (!navigator.clipboard) {
+      setStatusMessage("Clipboard API is unavailable in this browser. Preview generated instead.");
+      return;
+    }
+    navigator.clipboard.writeText(pack.summaryText)
+      .then(() => {
+        setStatusMessage("Export Pack summary copied to clipboard.");
+        addAudit("export pack summary copied", "Research Integrity Export Pack summary copied to clipboard.");
+      })
+      .catch(() => setStatusMessage("Clipboard copy failed. The export summary is still visible in the preview."));
+  };
+
   return (
     <div>
-      <Notice title={persistenceMode === "supabase" ? "Supabase persistence" : "Demo fallback mode"} tone={persistenceMode === "supabase" ? "safety" : "info"} className="mb-5">
+      <Notice title={persistenceMode === "supabase" ? "Supabase persistence" : "Demo fallback mode"} tone={persistenceMode === "supabase" ? "safety" : "info"} className="no-print mb-5">
         {statusMessage ?? (persistenceMode === "supabase" ? "This workspace loaded from Supabase." : "Supabase is unavailable; changes are local to this MVP session.")}
       </Notice>
-      <div className="sticky top-[121px] z-20 -mx-4 overflow-x-auto border-y border-slate-200 bg-paper/95 px-4 py-2 backdrop-blur sm:top-[73px] sm:mx-0 sm:rounded-lg sm:border sm:bg-white">
+      <div className="no-print sticky top-[121px] z-20 -mx-4 overflow-x-auto border-y border-slate-200 bg-paper/95 px-4 py-2 backdrop-blur sm:top-[73px] sm:mx-0 sm:rounded-lg sm:border sm:bg-white">
         {tabs.map((tab) => {
           const Icon = tabIcons[tab];
           return (
@@ -378,6 +441,7 @@ export function WorkspaceClient({
         {activeTab === "Manuscript Sections" ? <SectionEditor sections={sections} setSections={setSections} onAudit={addAudit} onSave={saveSections} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
         {activeTab === "Integrity Review" ? <IntegrityReview review={integrityReview} onRun={runIntegrityReview} isPending={isPending} /> : null}
         {activeTab === "Evidence Passport" ? <EvidencePassportPanel passport={evidencePassport} onGenerate={generatePassport} isPending={isPending} /> : null}
+        {activeTab === "Export Pack" ? <ExportPackPanel pack={exportPack} onPreview={previewExportPack} onPrint={printExportPack} onCopy={copyExportPackSummary} /> : null}
         {activeTab === "Audit Log" ? <AuditLog events={auditEvents} /> : null}
       </div>
     </div>
@@ -1955,6 +2019,201 @@ function passportStatusTone(status: EvidencePassport["status"]): "good" | "warn"
   if (status === "High Risk" || status === "Missing Evidence") return "danger";
   if (status === "Needs Review") return "warn";
   return "info";
+}
+
+function ExportPackPanel({ pack, onPreview, onPrint, onCopy }: { pack?: ResearchIntegrityExportPack; onPreview: () => void; onPrint: () => void; onCopy: () => void }) {
+  return (
+    <div className="grid gap-5">
+      <Notice title="Research integrity support document" tone="warning" className="no-print">
+        Export Packs summarize project evidence, compliance, disclosure, passport, integrity, and audit status. They do not guarantee publication, peer-review acceptance, or journal compliance.
+      </Notice>
+
+      <Card className="no-print">
+        <CardHeader>
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div>
+              <h2 className="flex items-center gap-2 text-xl font-semibold"><FileDown className="h-5 w-5 text-mineral" /> Research Integrity Export Pack</h2>
+              <p className="mt-1 text-sm text-slate-600">Preview a print-ready support document for supervisors, co-authors, journal preparation, or internal research integrity review.</p>
+            </div>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Button type="button" onClick={onPreview} className="w-full sm:w-auto"><Eye className="h-4 w-4" /> Preview Export Pack</Button>
+              <Button type="button" variant="secondary" onClick={onPrint} disabled={!pack} className="w-full sm:w-auto"><Printer className="h-4 w-4" /> Print / Save as PDF</Button>
+              <Button type="button" variant="secondary" onClick={onCopy} disabled={!pack} className="w-full sm:w-auto"><Copy className="h-4 w-4" /> Copy summary</Button>
+            </div>
+          </div>
+        </CardHeader>
+        <CardBody>
+          <div className="grid gap-3 sm:grid-cols-4">
+            <Metric icon={<FileText className="h-4 w-4" />} label="Evidence rows" value={String(pack?.evidenceSummary.totalEvidenceRows ?? 0)} />
+            <Metric icon={<ClipboardCheck className="h-4 w-4" />} label="Compliance" value={pack?.complianceReview?.status ?? "Not run"} />
+            <Metric icon={<Sparkles className="h-4 w-4" />} label="AI disclosure" value={pack?.aiDisclosure?.status ?? "Not completed"} />
+            <Metric icon={<AlertTriangle className="h-4 w-4" />} label="Unresolved risks" value={String(pack?.unresolvedRisks.length ?? 0)} />
+          </div>
+        </CardBody>
+      </Card>
+
+      {pack ? <ExportPackPrintView pack={pack} /> : (
+        <EmptyState title="No export preview yet" description="Generate a preview before printing, saving as PDF, or copying the summary." />
+      )}
+    </div>
+  );
+}
+
+function ExportPackPrintView({ pack }: { pack: ResearchIntegrityExportPack }) {
+  return (
+    <div className="export-pack-print rounded-lg border border-slate-200 bg-white p-6 shadow-panel">
+      <section className="border-b border-slate-200 pb-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <Badge tone="warn">{pack.label}</Badge>
+            <h2 className="mt-4 text-3xl font-semibold text-ink">Research Integrity Export Pack</h2>
+            <p className="mt-2 text-sm text-slate-600">Generated {formatDate(pack.generatedAt)}</p>
+          </div>
+          <Badge tone={pack.unresolvedRisks.length > 0 ? "warn" : "good"}>{pack.unresolvedRisks.length} unresolved risks</Badge>
+        </div>
+      </section>
+
+      <section className="mt-6 grid gap-4 lg:grid-cols-2">
+        <SummaryBlock title="Project summary">
+          <div>Title: {pack.projectSummary.title}</div>
+          <div>Research field: {pack.researchFieldProfileName}</div>
+          <div>Article type: {pack.projectSummary.articleType}</div>
+          <div>Target journal: {pack.projectSummary.targetJournal}</div>
+          <div>Status: {pack.projectSummary.status}</div>
+          <div>Updated: {formatDate(pack.projectSummary.updatedAt)}</div>
+        </SummaryBlock>
+        <SummaryBlock title="Profiles">
+          <div>Journal profile: {pack.journalProfileName}</div>
+          <div>Research field profile: {pack.researchFieldProfileName}</div>
+          <div>Keywords: {pack.projectSummary.keywords.length > 0 ? pack.projectSummary.keywords.join(", ") : "None provided"}</div>
+        </SummaryBlock>
+      </section>
+
+      <section className="mt-5 grid gap-4 md:grid-cols-4">
+        <ExportPrintMetric label="Sources" value={String(pack.sourceSummary.totalSources)} />
+        <ExportPrintMetric label="Verified sources" value={String(pack.sourceSummary.verifiedSources)} />
+        <ExportPrintMetric label="Evidence rows" value={String(pack.evidenceSummary.totalEvidenceRows)} />
+        <ExportPrintMetric label="Audit events" value={String(pack.auditLogSummary.eventCount)} />
+      </section>
+
+      <section className="mt-6 grid gap-4 lg:grid-cols-2">
+        <SummaryBlock title="Source library summary">
+          <div>Total sources: {pack.sourceSummary.totalSources}</div>
+          <div>Verified sources: {pack.sourceSummary.verifiedSources}</div>
+          <div>Sources needing review: {pack.sourceSummary.sourcesNeedingReview}</div>
+          <div>Document chunks: {pack.sourceSummary.chunkCount}</div>
+        </SummaryBlock>
+        <SummaryBlock title="Evidence summary">
+          <div>Total evidence rows: {pack.evidenceSummary.totalEvidenceRows}</div>
+          <div>Unsupported rows: {pack.evidenceSummary.unsupportedRows}</div>
+          <div>Weak rows: {pack.evidenceSummary.weakRows}</div>
+          <div>Rows needing author review: {pack.evidenceSummary.rowsNeedingAuthorReview}</div>
+          <div>Rows missing DOI/URL: {pack.evidenceSummary.rowsMissingCitationLocator}</div>
+        </SummaryBlock>
+      </section>
+
+      <section className="mt-6">
+        <h3 className="text-xl font-semibold text-ink">Evidence matrix</h3>
+        {pack.evidenceRows.length === 0 ? (
+          <p className="mt-2 text-sm text-slate-600">No evidence rows are available in the export pack.</p>
+        ) : (
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[820px] text-left text-sm">
+              <thead className="border-b text-slate-500">
+                <tr><th className="py-2 pr-3">Claim</th><th className="py-2 pr-3">Source</th><th className="py-2 pr-3">DOI/URL</th><th className="py-2 pr-3">Strength</th><th className="py-2">Review</th></tr>
+              </thead>
+              <tbody>
+                {pack.evidenceRows.map((item) => (
+                  <tr key={item.id} className="border-b border-slate-100 align-top">
+                    <td className="py-3 pr-3">{item.claim || "Claim not provided"}</td>
+                    <td className="py-3 pr-3">{item.sourceTitle || "Source title missing"}{item.authors ? ` - ${item.authors}` : ""}{item.year ? `, ${item.year}` : ""}</td>
+                    <td className="py-3 pr-3">{item.doiOrUrl || "Missing"}</td>
+                    <td className="py-3 pr-3">{item.evidenceStrength}</td>
+                    <td className="py-3">{item.needsAuthorReview ? "Needs author review" : "Reviewed"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="mt-6 grid gap-4 lg:grid-cols-2">
+        <SummaryBlock title="Evidence Passport">
+          <div>Status: {pack.evidencePassport?.status ?? "Not generated"}</div>
+          <div>Citation coverage: {pack.evidencePassport?.scores.citationCoverage ?? "Not available"}</div>
+          <div>Author verification: {pack.evidencePassport?.scores.authorVerificationCoverage ?? "Not available"}</div>
+          <div>Source traceability: {pack.evidencePassport?.scores.sourceTraceabilityCompleteness ?? "Not available"}</div>
+        </SummaryBlock>
+        <SummaryBlock title="AI-use disclosure">
+          <div>Status: {pack.aiDisclosure?.status ?? "Not completed"}</div>
+          <div>Human review completed: {pack.aiDisclosure?.answers.humanReviewCompleted ? "Yes" : "No"}</div>
+          <div>Outputs verified by author: {pack.aiDisclosure?.answers.outputsVerifiedByAuthor ? "Yes" : "No"}</div>
+          <div className="mt-2 whitespace-pre-wrap">{pack.aiDisclosure?.draftStatement || "No AI-use disclosure statement is available."}</div>
+        </SummaryBlock>
+      </section>
+
+      <section className="mt-6 grid gap-4 lg:grid-cols-2">
+        <SummaryBlock title="Journal compliance review">
+          <div>Status: {pack.complianceReview?.status ?? "Not run"}</div>
+          <div>Issue count: {pack.complianceReview?.issueCount ?? "Not available"}</div>
+          <div>Summary: {pack.complianceReview?.summary ?? "No compliance review is available."}</div>
+        </SummaryBlock>
+        <SummaryBlock title="Integrity review">
+          <div>Score: {pack.integrityReview?.score ?? "Not run"}</div>
+          <div>Issues: {pack.integrityReview?.issues.length ?? "Not available"}</div>
+          <div>Explanation: {pack.integrityReview?.scoreExplanation ?? "No integrity review is available."}</div>
+        </SummaryBlock>
+      </section>
+
+      <section className="mt-6">
+        <h3 className="text-xl font-semibold text-ink">Unresolved risks and recommended actions</h3>
+        {pack.unresolvedRisks.length === 0 ? (
+          <p className="mt-2 text-sm text-slate-600">No deterministic unresolved risks were found. Author, source, and journal review are still required.</p>
+        ) : (
+          <div className="mt-3 grid gap-3">
+            {pack.unresolvedRisks.map((risk) => (
+              <article key={risk.id} className="rounded-md border border-slate-200 bg-slate-50 p-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge tone={riskTone(risk.severity)}>{risk.severity}</Badge>
+                  <Badge tone="info">{risk.category}</Badge>
+                  <h4 className="font-semibold text-ink">{risk.title}</h4>
+                </div>
+                <p className="mt-2 text-sm text-slate-600">{risk.recommendedAction}</p>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="mt-6">
+        <h3 className="text-xl font-semibold text-ink">Audit log summary</h3>
+        <p className="mt-2 text-sm text-slate-600">{pack.auditLogSummary.eventCount} events. Last event: {pack.auditLogSummary.lastEventAt ? formatDate(pack.auditLogSummary.lastEventAt) : "No audit events"}.</p>
+        <div className="mt-3 grid gap-2">
+          {pack.auditLogSummary.recentEvents.map((event) => (
+            <div key={event.id} className="rounded-md border border-slate-200 p-3 text-sm">
+              <strong>{event.action}</strong> - {event.details} <span className="text-slate-500">({formatDate(event.createdAt)})</span>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function riskTone(severity: IssueSeverity): "danger" | "warn" | "neutral" {
+  if (severity === "Critical" || severity === "High") return "danger";
+  if (severity === "Medium") return "warn";
+  return "neutral";
+}
+
+function ExportPrintMetric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+      <p className="text-sm text-slate-500">{label}</p>
+      <p className="mt-2 text-3xl font-semibold text-ink">{value}</p>
+    </div>
+  );
 }
 
 function AuditLog({ events }: { events: AuditLogEvent[] }) {

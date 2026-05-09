@@ -237,6 +237,18 @@ Phase 12 adds a structured AI-use disclosure workflow:
 
 The engine does not infer journal-specific legal requirements, generate manuscript sections, invent citations, or create research claims.
 
+## Research Integrity Export Pack
+
+Phase 13 adds a project-level Research Integrity Export Pack:
+
+- Export Pack workspace tab with preview, browser print/save-as-PDF, and copy-summary actions
+- export-ready HTML/print view combining project summary, journal profile, research field profile, source library summary, evidence matrix, Evidence Passport, AI-use disclosure, journal compliance review, integrity review, audit log summary, unresolved risks, and recommended actions
+- clear label: "Research integrity support document, not a guarantee of publication or peer-review acceptance."
+- deterministic risk generation from existing project data only
+- audit events when the export pack is previewed, generated for browser print, or copied
+
+The export pack does not generate manuscript claims, invent citations, infer journal rules, or create research content. Browser print is used for PDF output; complex DOCX/PDF generation is intentionally deferred.
+
 ## Research Field Profiles
 
 ScholaSeal is designed for researchers across disciplines, including STEM, medicine, social sciences, humanities, business, engineering, environmental research, computer science, and earth sciences. CCUS, geoscience, and energy-transition projects remain useful examples, but the product is not limited to those domains.
@@ -267,6 +279,7 @@ src/modules/integrity       Deterministic MVP integrity checker
 src/modules/journals        Journal profile data and checklist builder
 src/modules/fields          Research field profile data
 src/modules/disclosure      AI-use disclosure questionnaire and statement generation
+src/modules/export-pack     Research Integrity Export Pack generation logic
 src/modules/passport        Evidence Passport generation logic
 src/modules/persistence     Typed Supabase repositories, mappers, and server actions
 src/modules/projects        Mock fallback project data and form schemas
@@ -282,7 +295,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Dashboard with Supabase-backed project loading and demo fallback
 - Validated new project form with research field profile selection and authenticated Supabase persistence
 - Journal profile templates for Elsevier-style, Springer Nature-style, and generic academic journals
-- Project workspace with Overview, Source Library, RAG Pipeline, Evidence Agent, AI Disclosure, Journal Compliance, Journal Checklist, Evidence Matrix, Manuscript Sections, Integrity Review, Evidence Passport, and Audit Log
+- Project workspace with Overview, Source Library, RAG Pipeline, Evidence Agent, AI Disclosure, Journal Compliance, Journal Checklist, Evidence Matrix, Manuscript Sections, Integrity Review, Evidence Passport, Export Pack, and Audit Log
 - Editable evidence matrix with authenticated Supabase save action and local fallback when env vars are absent
 - Editable section-based manuscript editor with authenticated Supabase save action and local fallback when env vars are absent
 - Source Library tab with manual source metadata, real text/CSV/Markdown ingestion, PDF registration boundary, and chunk viewer
@@ -293,6 +306,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - AI-Use Disclosure Engine with structured questionnaire, draft statement generation, approval status, compliance linkage, and Supabase persistence
 - Integrity Agent review with deterministic score, categorized findings, filters, and Supabase persistence
 - Evidence Passport panel with claim-to-source traceability, deterministic audit indicators, review-audience views, and Supabase persistence
+- Research Integrity Export Pack with print-ready HTML, browser print/save-as-PDF support, clipboard summary, and deterministic unresolved risk summary
 - Starter research field profiles for field-aware evidence and manuscript review setup
 - Deterministic integrity review that flags unsupported evidence, missing identifiers, weak evidence, empty sections, missing required statements, missing checklist items, and unapproved sections
 - Multi-agent TypeScript skeleton for LiteratureAgent, EvidenceAgent, DraftingAgent, IntegrityAgent, and JournalComplianceAgent
@@ -309,6 +323,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - AI-use disclosure drafts are generated only from questionnaire answers and must be checked against the target journal's current AI policy.
 - Integrity scores are deterministic rule outputs only and must not be treated as publication-readiness guarantees.
 - Evidence Passport scores are deterministic audit indicators only and must not be treated as peer-review or acceptance predictions.
+- Export Packs are research integrity support documents only and must not be treated as publication or peer-review guarantees.
 - Research field profiles are starter guidance only; they do not replace discipline-specific methods, ethics, reporting standards, or expert review.
 - Agent classes intentionally return: `Not implemented in MVP. Requires RAG/LLM integration.`
 - Journal profiles are starter templates and must be verified against each journal's current author instructions.

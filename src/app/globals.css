@@ -29,3 +29,25 @@ textarea,
 select {
   -webkit-tap-highlight-color: transparent;
 }
+
+@media print {
+  body {
+    background: #ffffff;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .export-pack-print {
+    border: 0 !important;
+    box-shadow: none !important;
+    color: #111827;
+  }
+
+  .export-pack-print section,
+  .export-pack-print article {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
