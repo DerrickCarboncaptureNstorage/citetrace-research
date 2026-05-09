@@ -77,6 +77,7 @@ supabase/migrations/0009_integrity_agent_upgrade.sql
 supabase/migrations/0010_evidence_passports.sql
 supabase/migrations/0011_ai_use_disclosures.sql
 supabase/migrations/0012_reviewer_risk_simulations.sql
+supabase/migrations/0013_claim_risk_scores.sql
 ```
 
 The schema is RLS-ready. User-owned tables include `user_id` fields and policies that scope access to `auth.uid()`.
@@ -103,6 +104,7 @@ RLS assumptions:
 - `evidence_passports.user_id = auth.uid()`
 - `ai_use_disclosures.user_id = auth.uid()`
 - `reviewer_risk_simulations.user_id = auth.uid()`
+- `claim_risk_scores.user_id = auth.uid()`
 - project route handlers and server actions always use the authenticated user from the Supabase session
 
 ## Source Library And RAG Foundation
@@ -263,6 +265,20 @@ Phase 14 adds deterministic reviewer-risk guidance:
 
 Reviewer-risk results are deterministic MVP guidance only. They are not invented reviewer comments, peer-review predictions, journal acceptance estimates, or publication guarantees.
 
+## Claim Risk Score
+
+Phase 15 adds deterministic claim-level risk scoring across the Evidence Matrix and Evidence Passport:
+
+- scores each evidence row from 0-100 using existing project data only
+- risk levels: Low, Medium, High, and Critical
+- risk categories include unsupported claim, weak evidence, missing citation, missing DOI/URL, unverified by author, overclaiming risk, inference risk, source traceability gap, journal compliance dependency, and Responsible AI review gap
+- Evidence Matrix badges, filters, sorting, explanations, evidence basis, and recommended author actions
+- Evidence Passport claim risk summary with level counts, average score, and highest-risk claims
+- Supabase persistence through `claim_risk_scores` when authenticated, with safe demo fallback when Supabase is not configured
+- audit event when claim risk scoring is generated or refreshed
+
+Claim Risk Score is deterministic guidance, not peer-review prediction. It does not generate manuscript claims, invent citations, evaluate scientific truth, or replace author verification.
+
 ## Research Field Profiles
 
 ScholaSeal is designed for researchers across disciplines, including STEM, medicine, social sciences, humanities, business, engineering, environmental research, computer science, and earth sciences. CCUS, geoscience, and energy-transition projects remain useful examples, but the product is not limited to those domains.
@@ -294,6 +310,7 @@ src/modules/journals        Journal profile data and checklist builder
 src/modules/fields          Research field profile data
 src/modules/disclosure      AI-use disclosure questionnaire and statement generation
 src/modules/export-pack     Research Integrity Export Pack generation logic
+src/modules/claim-risk      Deterministic claim-level risk scoring
 src/modules/passport        Evidence Passport generation logic
 src/modules/reviewer-risk   Deterministic reviewer-risk rule evaluation
 src/modules/persistence     Typed Supabase repositories, mappers, and server actions
@@ -323,6 +340,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Evidence Passport panel with claim-to-source traceability, deterministic audit indicators, review-audience views, and Supabase persistence
 - Research Integrity Export Pack with print-ready HTML, browser print/save-as-PDF support, clipboard summary, and deterministic unresolved risk summary
 - Reviewer Risk Simulation with deterministic reviewer-readiness score, filters, risk observations, and Supabase persistence
+- Claim Risk Score with deterministic evidence-row risk badges, filters, explanations, Evidence Passport summary, and Supabase persistence
 - Starter research field profiles for field-aware evidence and manuscript review setup
 - Deterministic integrity review that flags unsupported evidence, missing identifiers, weak evidence, empty sections, missing required statements, missing checklist items, and unapproved sections
 - Multi-agent TypeScript skeleton for LiteratureAgent, EvidenceAgent, DraftingAgent, IntegrityAgent, and JournalComplianceAgent
@@ -341,6 +359,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Evidence Passport scores are deterministic audit indicators only and must not be treated as peer-review or acceptance predictions.
 - Export Packs are research integrity support documents only and must not be treated as publication or peer-review guarantees.
 - Reviewer-risk scores are deterministic guidance only and must not be treated as reviewer comments, peer-review predictions, or acceptance guarantees.
+- Claim Risk Scores are deterministic guidance only and must not be treated as scientific validity checks, peer-review predictions, or acceptance guarantees.
 - Research field profiles are starter guidance only; they do not replace discipline-specific methods, ethics, reporting standards, or expert review.
 - Agent classes intentionally return: `Not implemented in MVP. Requires RAG/LLM integration.`
 - Journal profiles are starter templates and must be verified against each journal's current author instructions.

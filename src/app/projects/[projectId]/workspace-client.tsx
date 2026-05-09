@@ -14,6 +14,7 @@ import {
   FileDown,
   FileText,
   FileUp,
+  Gauge,
   History,
   LayoutDashboard,
   ListChecks,
@@ -31,16 +32,17 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Notice } from "@/components/ui/notice";
 import { formatDate } from "@/lib/utils";
-import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityCategory, IntegrityReviewResult, IssueSeverity, JournalComplianceReview, ManuscriptProject, RagPipelineStatus, ResearchIntegrityExportPack, ReviewerRiskCategory, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ClaimRiskLevel, ClaimRiskScore, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityCategory, IntegrityReviewResult, IssueSeverity, JournalComplianceReview, ManuscriptProject, RagPipelineStatus, ResearchIntegrityExportPack, ReviewerRiskCategory, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 import { runEvidenceAgent, proposalToEvidenceItem, validateEvidenceProposal } from "@/modules/agents/evidence-agent";
 import { runIntegrityAgentReview } from "@/modules/integrity/integrity-checker";
 import { defaultAiDisclosureAnswers, deriveAiDisclosureStatus, generateAiUseDisclosureStatement, getAiUseLabels } from "@/modules/disclosure/ai-disclosure";
 import { generateResearchIntegrityExportPack } from "@/modules/export-pack/export-pack";
+import { summarizeClaimRisks } from "@/modules/claim-risk/claim-risk";
 import { getResearchFieldProfile } from "@/modules/fields/profiles";
 import { buildJournalChecklist } from "@/modules/journals/checklist";
 import { journalProfiles } from "@/modules/journals/profiles";
 import type { JournalProfile } from "@/modules/core/types";
-import { appendAuditLogAction, generateEmbeddingsForProjectAction, generateEmbeddingsForSourceAction, generateEvidencePassportAction, ingestSourceFileAction, runIntegrityReviewAction, runJournalComplianceReviewAction, runRetrievalQueryAction, runReviewerRiskSimulationAction, saveAiDisclosureAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction, updateComplianceIssueStatusAction } from "@/modules/persistence/actions";
+import { appendAuditLogAction, generateEmbeddingsForProjectAction, generateEmbeddingsForSourceAction, generateEvidencePassportAction, ingestSourceFileAction, runClaimRiskScoringAction, runIntegrityReviewAction, runJournalComplianceReviewAction, runRetrievalQueryAction, runReviewerRiskSimulationAction, saveAiDisclosureAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction, updateComplianceIssueStatusAction } from "@/modules/persistence/actions";
 
 const tabs = ["Overview", "Source Library", "RAG Pipeline", "Evidence Agent", "AI Disclosure", "Journal Compliance", "Journal Checklist", "Evidence Matrix", "Manuscript Sections", "Integrity Review", "Reviewer Risk", "Evidence Passport", "Export Pack", "Audit Log"] as const;
 type Tab = (typeof tabs)[number];
@@ -77,6 +79,7 @@ export function WorkspaceClient({
   initialIntegrityReview,
   initialReviewerRiskSimulation,
   initialEvidencePassport,
+  initialClaimRiskScores,
   initialRagPipelineStatus,
   persistenceMode,
   persistenceNotice
@@ -93,6 +96,7 @@ export function WorkspaceClient({
   initialIntegrityReview?: IntegrityReviewResult;
   initialReviewerRiskSimulation?: ReviewerRiskSimulationResult;
   initialEvidencePassport?: EvidencePassport;
+  initialClaimRiskScores: ClaimRiskScore[];
   initialRagPipelineStatus: RagPipelineStatus;
   persistenceMode: PersistenceMode;
   persistenceNotice?: string;
@@ -111,6 +115,7 @@ export function WorkspaceClient({
   const [complianceReview, setComplianceReview] = useState<JournalComplianceReview | undefined>(initialComplianceReview);
   const [aiDisclosure, setAiDisclosure] = useState<AiUseDisclosureRecord | undefined>(initialAiDisclosure);
   const [evidencePassport, setEvidencePassport] = useState<EvidencePassport | undefined>(initialEvidencePassport);
+  const [claimRiskScores, setClaimRiskScores] = useState<ClaimRiskScore[]>(initialClaimRiskScores);
   const [reviewerRiskSimulation, setReviewerRiskSimulation] = useState<ReviewerRiskSimulationResult | undefined>(initialReviewerRiskSimulation);
   const [exportPack, setExportPack] = useState<ResearchIntegrityExportPack | undefined>();
   const [integrityReview, setIntegrityReview] = useState<IntegrityReviewResult>(() => initialIntegrityReview ?? runIntegrityAgentReview({
@@ -348,6 +353,7 @@ export function WorkspaceClient({
         evidenceProposals,
         complianceReview,
         integrityReview,
+        claimRiskScores,
         auditEvents,
         exportAudience
       });
@@ -376,6 +382,25 @@ export function WorkspaceClient({
       if (result.data) {
         setReviewerRiskSimulation(result.data);
         addAudit("reviewer risk simulation generated", `Reviewer Risk Simulation generated with score ${result.data.score}/100 and ${result.data.risks.length} risks.`, false);
+      }
+    });
+  };
+
+  const runClaimRiskScoring = () => {
+    startTransition(async () => {
+      const result = await runClaimRiskScoringAction({
+        projectId: project.id,
+        evidenceItems,
+        sourceDocuments,
+        complianceReview,
+        integrityReview,
+        reviewerRiskSimulation,
+        aiDisclosure
+      });
+      setStatusMessage(result.message);
+      if (result.data) {
+        setClaimRiskScores(result.data);
+        addAudit("claim risk scoring generated", `Claim Risk Score generated for ${result.data.length} evidence rows.`, false);
       }
     });
   };
@@ -462,11 +487,11 @@ export function WorkspaceClient({
         {activeTab === "AI Disclosure" ? <AiDisclosurePanel projectId={project.id} disclosure={aiDisclosure} onSave={saveAiDisclosure} isSaving={isPending} /> : null}
         {activeTab === "Journal Compliance" ? <JournalCompliancePanel profileId={complianceProfileId} review={complianceReview} aiDisclosure={aiDisclosure} isPending={isPending} onProfileChange={changeComplianceProfile} onRun={runComplianceReview} onUpdateIssue={updateComplianceIssue} /> : null}
         {activeTab === "Journal Checklist" ? <JournalChecklist items={checklistItems} /> : null}
-        {activeTab === "Evidence Matrix" ? <EvidenceMatrix items={evidenceItems} setItems={setEvidenceItems} onAudit={addAudit} onSave={saveEvidence} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
+        {activeTab === "Evidence Matrix" ? <EvidenceMatrix items={evidenceItems} claimRiskScores={claimRiskScores} setItems={setEvidenceItems} onAudit={addAudit} onSave={saveEvidence} onScoreClaims={runClaimRiskScoring} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
         {activeTab === "Manuscript Sections" ? <SectionEditor sections={sections} setSections={setSections} onAudit={addAudit} onSave={saveSections} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
         {activeTab === "Integrity Review" ? <IntegrityReview review={integrityReview} onRun={runIntegrityReview} isPending={isPending} /> : null}
         {activeTab === "Reviewer Risk" ? <ReviewerRiskPanel review={reviewerRiskSimulation} onRun={runReviewerRisk} isPending={isPending} /> : null}
-        {activeTab === "Evidence Passport" ? <EvidencePassportPanel passport={evidencePassport} onGenerate={generatePassport} isPending={isPending} /> : null}
+        {activeTab === "Evidence Passport" ? <EvidencePassportPanel passport={evidencePassport} claimRiskScores={claimRiskScores} onGenerate={generatePassport} isPending={isPending} /> : null}
         {activeTab === "Export Pack" ? <ExportPackPanel pack={exportPack} onPreview={previewExportPack} onPrint={printExportPack} onCopy={copyExportPackSummary} /> : null}
         {activeTab === "Audit Log" ? <AuditLog events={auditEvents} /> : null}
       </div>
@@ -1578,19 +1603,37 @@ function JournalChecklist({ items }: { items: ChecklistItem[] }) {
 
 function EvidenceMatrix({
   items,
+  claimRiskScores,
   setItems,
   onAudit,
   onSave,
+  onScoreClaims,
   isSaving,
   persistenceMode
 }: {
   items: EvidenceItem[];
+  claimRiskScores: ClaimRiskScore[];
   setItems: (items: EvidenceItem[]) => void;
   onAudit: (action: string, details: string) => void;
   onSave: () => void;
+  onScoreClaims: () => void;
   isSaving: boolean;
   persistenceMode: PersistenceMode;
 }) {
+  const [riskFilter, setRiskFilter] = useState<ClaimRiskLevel | "All">("All");
+  const [sortMode, setSortMode] = useState<"Original order" | "Risk high to low" | "Risk low to high">("Original order");
+  const riskByEvidenceId = useMemo(() => new Map(claimRiskScores.map((risk) => [risk.evidenceItemId, risk])), [claimRiskScores]);
+  const displayedItems = useMemo(() => {
+    const filtered = items.filter((item) => riskFilter === "All" || riskByEvidenceId.get(item.id)?.level === riskFilter);
+    if (sortMode === "Risk high to low") {
+      return [...filtered].sort((a, b) => (riskByEvidenceId.get(b.id)?.score ?? -1) - (riskByEvidenceId.get(a.id)?.score ?? -1));
+    }
+    if (sortMode === "Risk low to high") {
+      return [...filtered].sort((a, b) => (riskByEvidenceId.get(a.id)?.score ?? 101) - (riskByEvidenceId.get(b.id)?.score ?? 101));
+    }
+    return filtered;
+  }, [items, riskByEvidenceId, riskFilter, sortMode]);
+
   const update = (id: string, patch: Partial<EvidenceItem>) => setItems(items.map((item) => (item.id === id ? { ...item, ...patch } : item)));
   const addRow = () => {
     setItems([...items, { id: crypto.randomUUID(), projectId: undefined, claim: "", sourceTitle: "", authors: "", year: "", doiOrUrl: "", evidenceExcerpt: "", evidenceStrength: "Unsupported", claimType: "Direct evidence", needsAuthorReview: true, notes: "" }]);
@@ -1606,6 +1649,10 @@ function EvidenceMatrix({
             <p className="mt-1 text-sm text-slate-600">Add only author-verified sources. Blank rows stay visibly unsupported until evidence is supplied.</p>
           </div>
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+            <Button type="button" variant="secondary" onClick={onScoreClaims} disabled={isSaving} className="w-full sm:w-auto">
+              <Gauge className="h-4 w-4" />
+              {isSaving ? "Scoring..." : "Refresh claim risks"}
+            </Button>
             <Button type="button" variant="secondary" onClick={onSave} disabled={isSaving} className="w-full sm:w-auto">
               {isSaving ? "Saving..." : persistenceMode === "supabase" ? "Save to Supabase" : "Save local changes"}
             </Button>
@@ -1614,6 +1661,9 @@ function EvidenceMatrix({
         </div>
       </CardHeader>
       <CardBody>
+        <Notice title="Claim Risk Score is deterministic guidance, not peer-review prediction" tone="warning" className="mb-5">
+          Scores are based only on existing evidence metadata, author verification status, compliance signals, integrity issues, and reviewer-risk results. They do not generate claims or evaluate scientific truth.
+        </Notice>
         {items.length === 0 ? (
           <EmptyState
             title="No evidence rows yet"
@@ -1622,18 +1672,47 @@ function EvidenceMatrix({
           />
         ) : (
           <div className="grid gap-4">
-            {items.map((item, index) => (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Claim risk filter">
+                <select className={inputClass} value={riskFilter} onChange={(event) => setRiskFilter(event.target.value as ClaimRiskLevel | "All")}>
+                  {["All", "Critical", "High", "Medium", "Low"].map((value) => <option key={value}>{value}</option>)}
+                </select>
+              </Field>
+              <Field label="Sort">
+                <select className={inputClass} value={sortMode} onChange={(event) => setSortMode(event.target.value as "Original order" | "Risk high to low" | "Risk low to high")}>
+                  {["Original order", "Risk high to low", "Risk low to high"].map((value) => <option key={value}>{value}</option>)}
+                </select>
+              </Field>
+            </div>
+
+            {displayedItems.length === 0 ? (
+              <EmptyState title="No evidence rows match this risk filter" description="Refresh claim risks or adjust the filter to view more evidence rows." />
+            ) : displayedItems.map((item) => {
+              const risk = riskByEvidenceId.get(item.id);
+              const originalIndex = items.findIndex((row) => row.id === item.id);
+              return (
               <div key={item.id} className="rounded-lg border border-slate-200 bg-slate-50 p-4">
                 <div className="flex flex-col gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-ink">Evidence row {index + 1}</span>
+                    <span className="text-sm font-semibold text-ink">Evidence row {originalIndex + 1}</span>
                     <Badge tone={item.evidenceStrength === "Strong" ? "good" : item.evidenceStrength === "Unsupported" ? "danger" : item.evidenceStrength === "Weak" ? "warn" : "info"}>
                       {item.evidenceStrength}
                     </Badge>
                     {item.needsAuthorReview ? <Badge tone="warn">Needs author review</Badge> : <Badge tone="good">Reviewed</Badge>}
+                    {risk ? <Badge tone={claimRiskTone(risk.level)}>Claim risk: {risk.level} ({risk.score})</Badge> : <Badge tone="neutral">Claim risk not scored</Badge>}
                   </div>
                   <Button type="button" variant="subtle" onClick={() => setItems(items.filter((row) => row.id !== item.id))}>Delete</Button>
                 </div>
+                {risk ? (
+                  <div className="mt-4 rounded-md border border-slate-200 bg-white p-3 text-sm leading-6 text-slate-700">
+                    <div className="flex flex-wrap gap-2">
+                      {risk.categories.map((category) => <Badge key={category} tone="info">{category}</Badge>)}
+                    </div>
+                    <p className="mt-2"><strong className="text-ink">Explanation:</strong> {risk.riskExplanation}</p>
+                    <p className="mt-1"><strong className="text-ink">Evidence basis:</strong> {risk.evidenceBasis || "No deterministic risk basis recorded."}</p>
+                    <p className="mt-1"><strong className="text-ink">Recommended author action:</strong> {risk.recommendedAuthorAction}</p>
+                  </div>
+                ) : null}
                 <div className="mt-4 grid gap-4 lg:grid-cols-2">
                   <Field label="Claim">
                     <textarea className={inputClass} rows={3} value={item.claim} onChange={(event) => update(item.id, { claim: event.target.value })} placeholder="Enter an author-verified claim or leave blank." />
@@ -1671,7 +1750,8 @@ function EvidenceMatrix({
                   </Field>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </CardBody>
@@ -1991,9 +2071,11 @@ function SeverityMetric({ label, value, tone }: { label: string; value: number; 
   );
 }
 
-function EvidencePassportPanel({ passport, onGenerate, isPending }: { passport?: EvidencePassport; onGenerate: (audience: EvidencePassportAudience) => void; isPending: boolean }) {
+function EvidencePassportPanel({ passport, claimRiskScores, onGenerate, isPending }: { passport?: EvidencePassport; claimRiskScores: ClaimRiskScore[]; onGenerate: (audience: EvidencePassportAudience) => void; isPending: boolean }) {
   const [audience, setAudience] = useState<EvidencePassportAudience>(passport?.exportAudience ?? "Research integrity audit");
   const audiences: EvidencePassportAudience[] = ["Supervisor review", "Co-author review", "Journal preparation", "Research integrity audit"];
+  const claimRiskSummary = passport?.claimRiskSummary ?? summarizeClaimRisks(claimRiskScores);
+  const riskByEvidenceId = useMemo(() => new Map(claimRiskScores.map((risk) => [risk.evidenceItemId, risk])), [claimRiskScores]);
 
   return (
     <div className="grid gap-5">
@@ -2051,6 +2133,40 @@ function EvidencePassportPanel({ passport, onGenerate, isPending }: { passport?:
 
           <Card>
             <CardHeader>
+              <h2 className="flex items-center gap-2 text-xl font-semibold"><Gauge className="h-5 w-5 text-mineral" /> Claim risk summary</h2>
+              <p className="mt-1 text-sm text-slate-600">Claim Risk Score is deterministic guidance, not peer-review prediction. Scores are derived from existing evidence, compliance, integrity, and reviewer-risk data only.</p>
+            </CardHeader>
+            <CardBody>
+              <div className="grid gap-3 sm:grid-cols-5">
+                <SeverityMetric label="Critical" value={claimRiskSummary.critical} tone="danger" />
+                <SeverityMetric label="High" value={claimRiskSummary.high} tone="danger" />
+                <SeverityMetric label="Medium" value={claimRiskSummary.medium} tone="warn" />
+                <SeverityMetric label="Low" value={claimRiskSummary.low} tone="neutral" />
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+                  <span className="text-sm font-medium text-slate-600">Average score</span>
+                  <div className="mt-2 text-2xl font-semibold text-ink">{claimRiskSummary.averageScore}</div>
+                </div>
+              </div>
+              {claimRiskSummary.highestRiskClaims.length > 0 ? (
+                <div className="mt-5 grid gap-3">
+                  {claimRiskSummary.highestRiskClaims.map((risk) => (
+                    <div key={risk.evidenceItemId} className="rounded-md border border-slate-200 bg-white p-3 text-sm">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <strong className="text-ink">{risk.claimText || "Claim text missing"}</strong>
+                        <Badge tone={claimRiskTone(risk.level)}>{risk.level} ({risk.score})</Badge>
+                      </div>
+                      <p className="mt-2 text-slate-600">{risk.categories.length > 0 ? risk.categories.join(", ") : "No high-risk category recorded."}</p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <EmptyState title="No claim risk scores attached" description="Refresh Claim Risk Score in the Evidence Matrix, then regenerate the Evidence Passport to attach the latest summary." />
+              )}
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader>
               <h2 className="text-xl font-semibold">Passport summary</h2>
               <p className="mt-1 text-sm text-slate-600">Project, journal, field, source, proposal, compliance, integrity, and audit coverage for the selected review audience.</p>
             </CardHeader>
@@ -2095,24 +2211,35 @@ function EvidencePassportPanel({ passport, onGenerate, isPending }: { passport?:
                 <EmptyState title="No evidence rows in passport" description="Evidence rows appear here after the Evidence Matrix contains author-entered or accepted evidence items." />
               ) : (
                 <div className="grid gap-4">
-                  {passport.evidenceRows.map((row) => (
-                    <div key={row.id} className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                        <div>
-                          <h3 className="font-semibold text-ink">{row.claim || "Claim not provided"}</h3>
-                          <p className="mt-1 text-sm text-slate-600">{row.sourceTitle || "Source title missing"}{row.authors ? ` - ${row.authors}` : ""}{row.year ? `, ${row.year}` : ""}</p>
-                          <p className="mt-1 text-xs text-slate-500">{row.doiOrUrl || "DOI/URL missing"}</p>
+                  {passport.evidenceRows.map((row) => {
+                    const risk = riskByEvidenceId.get(row.id);
+                    return (
+                      <div key={row.id} className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                          <div>
+                            <h3 className="font-semibold text-ink">{row.claim || "Claim not provided"}</h3>
+                            <p className="mt-1 text-sm text-slate-600">{row.sourceTitle || "Source title missing"}{row.authors ? ` - ${row.authors}` : ""}{row.year ? `, ${row.year}` : ""}</p>
+                            <p className="mt-1 text-xs text-slate-500">{row.doiOrUrl || "DOI/URL missing"}</p>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            <Badge tone={row.evidenceStrength === "Unsupported" ? "danger" : row.evidenceStrength === "Weak" ? "warn" : "good"}>{row.evidenceStrength}</Badge>
+                            <Badge tone={row.authorVerified ? "good" : "warn"}>{row.reviewStatus}</Badge>
+                            <Badge tone="info">{row.retrievalSource}</Badge>
+                            {risk ? <Badge tone={claimRiskTone(risk.level)}>Claim risk: {risk.level} ({risk.score})</Badge> : <Badge tone="neutral">Claim risk not scored</Badge>}
+                          </div>
                         </div>
-                        <div className="flex flex-wrap gap-2">
-                          <Badge tone={row.evidenceStrength === "Unsupported" ? "danger" : row.evidenceStrength === "Weak" ? "warn" : "good"}>{row.evidenceStrength}</Badge>
-                          <Badge tone={row.authorVerified ? "good" : "warn"}>{row.reviewStatus}</Badge>
-                          <Badge tone="info">{row.retrievalSource}</Badge>
-                        </div>
+                        <p className="mt-3 whitespace-pre-wrap rounded-md border border-slate-200 bg-white p-3 text-sm leading-6 text-slate-700">{row.evidenceExcerpt || "Evidence excerpt missing."}</p>
+                        <p className="mt-2 text-sm text-slate-600">Claim type: {row.claimType}. Notes: {row.notes || "No notes provided."}</p>
+                        {risk ? (
+                          <div className="mt-3 rounded-md border border-slate-200 bg-white p-3 text-sm leading-6 text-slate-700">
+                            <div><strong className="text-ink">Risk explanation:</strong> {risk.riskExplanation}</div>
+                            <div><strong className="text-ink">Evidence basis:</strong> {risk.evidenceBasis || "No deterministic risk basis recorded."}</div>
+                            <div><strong className="text-ink">Recommended author action:</strong> {risk.recommendedAuthorAction}</div>
+                          </div>
+                        ) : null}
                       </div>
-                      <p className="mt-3 whitespace-pre-wrap rounded-md border border-slate-200 bg-white p-3 text-sm leading-6 text-slate-700">{row.evidenceExcerpt || "Evidence excerpt missing."}</p>
-                      <p className="mt-2 text-sm text-slate-600">Claim type: {row.claimType}. Notes: {row.notes || "No notes provided."}</p>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </CardBody>
@@ -2179,6 +2306,12 @@ function passportStatusTone(status: EvidencePassport["status"]): "good" | "warn"
   if (status === "High Risk" || status === "Missing Evidence") return "danger";
   if (status === "Needs Review") return "warn";
   return "info";
+}
+
+function claimRiskTone(level: ClaimRiskLevel): "good" | "warn" | "danger" | "neutral" | "info" {
+  if (level === "Low") return "good";
+  if (level === "Medium") return "warn";
+  return "danger";
 }
 
 function ExportPackPanel({ pack, onPreview, onPrint, onCopy }: { pack?: ResearchIntegrityExportPack; onPreview: () => void; onPrint: () => void; onCopy: () => void }) {

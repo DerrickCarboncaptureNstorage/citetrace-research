@@ -43,6 +43,7 @@ export default async function ProjectWorkspacePage({ params }: { params: Promise
             initialIntegrityReview={workspaceResult.data.integrityReview}
             initialReviewerRiskSimulation={workspaceResult.data.reviewerRiskSimulation}
             initialEvidencePassport={workspaceResult.data.evidencePassport}
+            initialClaimRiskScores={workspaceResult.data.claimRiskScores}
             initialRagPipelineStatus={workspaceResult.data.ragPipelineStatus}
             persistenceMode={workspaceResult.mode}
             persistenceNotice={workspaceResult.notice ?? projectResult.notice}

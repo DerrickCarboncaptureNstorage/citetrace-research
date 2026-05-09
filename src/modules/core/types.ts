@@ -16,6 +16,18 @@ export type EmbeddingStatus = "Not started" | "Pending" | "Embedded" | "Failed" 
 export type EvidencePassportStatus = "Complete" | "Needs Review" | "High Risk" | "Missing Evidence";
 export type EvidencePassportAudience = "Supervisor review" | "Co-author review" | "Journal preparation" | "Research integrity audit";
 export type AiDisclosureStatus = "Not Started" | "Drafted" | "Needs Review" | "Approved";
+export type ClaimRiskLevel = "Low" | "Medium" | "High" | "Critical";
+export type ClaimRiskCategory =
+  | "Unsupported claim"
+  | "Weak evidence"
+  | "Missing citation"
+  | "Missing DOI/URL"
+  | "Unverified by author"
+  | "Overclaiming risk"
+  | "Inference risk"
+  | "Source traceability gap"
+  | "Journal compliance dependency"
+  | "Responsible AI review gap";
 export type ReviewerRiskCategory =
   | "Novelty risk"
   | "Evidence support risk"
@@ -257,6 +269,29 @@ export type ReviewerRiskSimulationResult = {
   createdAt: string;
 };
 
+export type ClaimRiskScore = {
+  id: string;
+  projectId: string;
+  evidenceItemId: string;
+  userId?: string;
+  claimText: string;
+  score: number;
+  level: ClaimRiskLevel;
+  categories: ClaimRiskCategory[];
+  riskExplanation: string;
+  evidenceBasis: string;
+  recommendedAuthorAction: string;
+  authorVerificationStatus: "Author verified" | "Needs Review";
+  linkedSourceMetadata: {
+    sourceTitle: string;
+    authors: string;
+    year: string;
+    doiOrUrl: string;
+    retrievalSource: RetrievalSource;
+  };
+  createdAt: string;
+};
+
 export type SourceDocument = {
   id: string;
   projectId?: string;
@@ -391,6 +426,21 @@ export type EvidencePassport = {
     usedFor: string[];
     humanReviewCompleted: boolean;
     outputsVerifiedByAuthor: boolean;
+  };
+  claimRiskSummary: {
+    totalClaims: number;
+    low: number;
+    medium: number;
+    high: number;
+    critical: number;
+    averageScore: number;
+    highestRiskClaims: Array<{
+      evidenceItemId: string;
+      claimText: string;
+      score: number;
+      level: ClaimRiskLevel;
+      categories: ClaimRiskCategory[];
+    }>;
   };
   integritySummary: {
     score?: number;

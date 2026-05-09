@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityReviewResult, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
+import type { AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ClaimRiskScore, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityReviewResult, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { journalProfiles } from "@/modules/journals/profiles";
 import { getResearchFieldProfile } from "@/modules/fields/profiles";
@@ -12,10 +12,11 @@ import { runIntegrityAgentReview } from "@/modules/integrity/integrity-checker";
 import { generateEvidencePassport } from "@/modules/passport/evidence-passport";
 import { generateAiUseDisclosureStatement } from "@/modules/disclosure/ai-disclosure";
 import { runReviewerRiskSimulation } from "@/modules/reviewer-risk/reviewer-risk";
+import { scoreClaims } from "@/modules/claim-risk/claim-risk";
 import { MvpChunkingService, MvpMetadataExtractionService, MvpTextExtractionService, inferSourceType } from "@/modules/rag/ingestion";
 import { MockEmbeddingProvider, getDefaultEmbeddingProvider } from "@/modules/rag/embeddings";
 import { SupabaseRetrievalService, buildContextPacket, deterministicVectorSearch, keywordFallbackSearch } from "@/modules/rag/retrieval";
-import { mapAiDisclosure, mapDocumentChunk, mapEvidencePassport, mapIntegrityReview, mapJournalComplianceIssue, mapJournalComplianceReview, mapProject, mapReviewerRiskSimulation, mapSourceDocument } from "./mappers";
+import { mapAiDisclosure, mapClaimRiskScore, mapDocumentChunk, mapEvidencePassport, mapIntegrityReview, mapJournalComplianceIssue, mapJournalComplianceReview, mapProject, mapReviewerRiskSimulation, mapSourceDocument } from "./mappers";
 
 type PersistenceActionResult<T = unknown> = {
   ok: boolean;
@@ -65,6 +66,7 @@ type EvidencePassportActionInput = {
   evidenceProposals: EvidenceProposal[];
   complianceReview?: JournalComplianceReview;
   integrityReview?: IntegrityReviewResult;
+  claimRiskScores?: ClaimRiskScore[];
   auditEvents: AuditLogEvent[];
   exportAudience: EvidencePassportAudience;
 };
@@ -83,6 +85,16 @@ type ReviewerRiskSimulationActionInput = {
   complianceReview?: JournalComplianceReview;
   integrityReview?: IntegrityReviewResult;
   auditEvents: AuditLogEvent[];
+};
+
+type ClaimRiskScoringActionInput = {
+  projectId: string;
+  evidenceItems: EvidenceItem[];
+  sourceDocuments: SourceDocument[];
+  complianceReview?: JournalComplianceReview;
+  integrityReview?: IntegrityReviewResult;
+  reviewerRiskSimulation?: ReviewerRiskSimulationResult;
+  aiDisclosure?: AiUseDisclosureRecord;
 };
 
 async function requireSupabaseUser() {
@@ -777,6 +789,63 @@ export async function runReviewerRiskSimulationAction(input: ReviewerRiskSimulat
   };
 }
 
+export async function runClaimRiskScoringAction(input: ClaimRiskScoringActionInput): Promise<PersistenceActionResult<ClaimRiskScore[]>> {
+  const scores = scoreClaims(input);
+  const { supabase, userId, message } = await requireSupabaseUser();
+  if (!supabase || !userId) {
+    return { ok: true, mode: "mock", data: scores, message: `Claim Risk Score generated locally for ${scores.length} evidence rows. ${message}` };
+  }
+
+  const { error: deleteError } = await supabase
+    .from("claim_risk_scores")
+    .delete()
+    .eq("project_id", input.projectId)
+    .eq("user_id", userId);
+
+  if (deleteError) {
+    return { ok: false, mode: "supabase", message: `Claim risk refresh failed during replacement: ${deleteError.message}` };
+  }
+
+  if (scores.length === 0) {
+    await appendAuditLog(input.projectId, "claim risk scoring refreshed", "Claim Risk Score refreshed with no evidence rows available.", userId);
+    revalidatePath(`/projects/${input.projectId}`);
+    return { ok: true, mode: "supabase", data: [], message: "Claim Risk Score refreshed with no evidence rows available." };
+  }
+
+  const { data, error } = await supabase
+    .from("claim_risk_scores")
+    .insert(scores.map((score) => ({
+      id: score.id,
+      user_id: userId,
+      project_id: input.projectId,
+      evidence_item_id: score.evidenceItemId,
+      claim_text: score.claimText,
+      risk_score: score.score,
+      risk_level: score.level,
+      risk_categories: score.categories,
+      risk_explanation: score.riskExplanation,
+      evidence_basis: score.evidenceBasis,
+      recommended_author_action: score.recommendedAuthorAction,
+      author_verification_status: score.authorVerificationStatus,
+      linked_source_metadata: score.linkedSourceMetadata
+    })))
+    .select("*");
+
+  if (error || !data) {
+    return { ok: false, mode: "supabase", message: `Claim risk save failed: ${error?.message ?? "No rows returned"}` };
+  }
+
+  await appendAuditLog(input.projectId, "claim risk scoring generated", `Claim Risk Score generated for ${scores.length} evidence rows.`, userId);
+  revalidatePath(`/projects/${input.projectId}`);
+
+  return {
+    ok: true,
+    mode: "supabase",
+    data: data.map(mapClaimRiskScore),
+    message: `Claim Risk Score generated for ${scores.length} evidence rows.`
+  };
+}
+
 export async function generateEvidencePassportAction(input: EvidencePassportActionInput): Promise<PersistenceActionResult<EvidencePassport>> {
   const journalProfile = journalProfiles.find((item) => item.id === input.journalProfileId) ?? journalProfiles[2];
   const researchFieldProfile = getResearchFieldProfile(input.project.researchField);
@@ -792,6 +861,7 @@ export async function generateEvidencePassportAction(input: EvidencePassportActi
     evidenceProposals: input.evidenceProposals,
     complianceReview: input.complianceReview,
     integrityReview: input.integrityReview,
+    claimRiskScores: input.claimRiskScores,
     auditEvents: input.auditEvents,
     exportAudience: input.exportAudience
   });

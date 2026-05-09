@@ -18,6 +18,8 @@ import type {
   SourceGroundedContextPacket
 } from "@/modules/core/types";
 import type { ResearchFieldProfile } from "@/modules/core/types";
+import { summarizeClaimRisks } from "@/modules/claim-risk/claim-risk";
+import type { ClaimRiskScore } from "@/modules/core/types";
 
 export type EvidencePassportInput = {
   project: ManuscriptProject;
@@ -31,6 +33,7 @@ export type EvidencePassportInput = {
   complianceReview?: JournalComplianceReview;
   aiDisclosure?: AiUseDisclosureRecord;
   integrityReview?: IntegrityReviewResult;
+  claimRiskScores?: ClaimRiskScore[];
   auditEvents: AuditLogEvent[];
   exportAudience?: EvidencePassportAudience;
 };
@@ -89,6 +92,7 @@ export function generateEvidencePassport(input: EvidencePassportInput): Evidence
       humanReviewCompleted: input.aiDisclosure?.answers.humanReviewCompleted ?? false,
       outputsVerifiedByAuthor: input.aiDisclosure?.answers.outputsVerifiedByAuthor ?? false
     },
+    claimRiskSummary: summarizeClaimRisks(input.claimRiskScores ?? []),
     integritySummary: {
       score: input.integrityReview?.score,
       issueCount: input.integrityReview?.issues.length ?? 0,

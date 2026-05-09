@@ -1,4 +1,4 @@
-import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidencePassportStatus, IntegrityCategory, IntegrityIssue, IntegrityReviewResult, IssueSeverity, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ManuscriptSection, ProjectStatus, RagRun, RagRunStatus, ReviewerRiskCategory, ReviewerRiskItem, ReviewerRiskSimulationResult, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ClaimRiskCategory, ClaimRiskLevel, ClaimRiskScore, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidencePassportStatus, IntegrityCategory, IntegrityIssue, IntegrityReviewResult, IssueSeverity, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ManuscriptSection, ProjectStatus, RagRun, RagRunStatus, RetrievalSource, ReviewerRiskCategory, ReviewerRiskItem, ReviewerRiskSimulationResult, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 
 type ProjectRow = {
   id: string;
@@ -185,6 +185,23 @@ type ReviewerRiskSimulationRow = {
   risks?: unknown;
   severity_summary?: Partial<Record<IssueSeverity, number>> | null;
   category_summary?: Partial<Record<ReviewerRiskCategory, number>> | null;
+  created_at: string;
+};
+
+type ClaimRiskScoreRow = {
+  id: string;
+  user_id?: string | null;
+  project_id: string;
+  evidence_item_id: string;
+  claim_text?: string | null;
+  risk_score?: number | null;
+  risk_level?: string | null;
+  risk_categories?: string[] | null;
+  risk_explanation?: string | null;
+  evidence_basis?: string | null;
+  recommended_author_action?: string | null;
+  author_verification_status?: string | null;
+  linked_source_metadata?: Record<string, unknown> | null;
   created_at: string;
 };
 
@@ -462,6 +479,16 @@ export function mapEvidencePassport(row: EvidencePassportRow): EvidencePassport 
       humanReviewCompleted: false,
       outputsVerifiedByAuthor: false
     },
+    claimRiskSummary: {
+      totalClaims: 0,
+      low: 0,
+      medium: 0,
+      high: 0,
+      critical: 0,
+      averageScore: 0,
+      highestRiskClaims: [],
+      ...(passport.claimRiskSummary ?? {})
+    },
     integritySummary: passport.integritySummary ?? {
       issueCount: 0,
       criticalOrHighIssueCount: 0
@@ -470,6 +497,32 @@ export function mapEvidencePassport(row: EvidencePassportRow): EvidencePassport 
       eventCount: 0
     },
     warnings: passport.warnings ?? []
+  };
+}
+
+export function mapClaimRiskScore(row: ClaimRiskScoreRow): ClaimRiskScore {
+  const metadata = row.linked_source_metadata ?? {};
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    userId: row.user_id ?? undefined,
+    evidenceItemId: row.evidence_item_id,
+    claimText: row.claim_text ?? "",
+    score: Number(row.risk_score ?? 0),
+    level: normalizeClaimRiskLevel(row.risk_level),
+    categories: (row.risk_categories ?? []).map(normalizeClaimRiskCategory),
+    riskExplanation: row.risk_explanation ?? "",
+    evidenceBasis: row.evidence_basis ?? "",
+    recommendedAuthorAction: row.recommended_author_action ?? "",
+    authorVerificationStatus: row.author_verification_status === "Author verified" ? "Author verified" : "Needs Review",
+    linkedSourceMetadata: {
+      sourceTitle: String(metadata.sourceTitle ?? metadata.source_title ?? ""),
+      authors: String(metadata.authors ?? ""),
+      year: String(metadata.year ?? ""),
+      doiOrUrl: String(metadata.doiOrUrl ?? metadata.doi_or_url ?? ""),
+      retrievalSource: normalizeRetrievalSource(typeof metadata.retrievalSource === "string" ? metadata.retrievalSource : typeof metadata.retrieval_source === "string" ? metadata.retrieval_source : undefined)
+    },
+    createdAt: row.created_at
   };
 }
 
@@ -576,6 +629,41 @@ function normalizePassportAudience(value?: string | null): EvidencePassportAudie
   }
 
   return "Research integrity audit";
+}
+
+function normalizeClaimRiskLevel(value?: string | null): ClaimRiskLevel {
+  if (value === "Low" || value === "Medium" || value === "High" || value === "Critical") {
+    return value;
+  }
+
+  return "Low";
+}
+
+function normalizeClaimRiskCategory(value?: string | null): ClaimRiskCategory {
+  if (
+    value === "Unsupported claim"
+    || value === "Weak evidence"
+    || value === "Missing citation"
+    || value === "Missing DOI/URL"
+    || value === "Unverified by author"
+    || value === "Overclaiming risk"
+    || value === "Inference risk"
+    || value === "Source traceability gap"
+    || value === "Journal compliance dependency"
+    || value === "Responsible AI review gap"
+  ) {
+    return value;
+  }
+
+  return "Source traceability gap";
+}
+
+function normalizeRetrievalSource(value?: string | null): RetrievalSource {
+  if (value === "RAG" || value === "Uploaded PDF" || value === "Dataset" || value === "Manual") {
+    return value;
+  }
+
+  return "Manual";
 }
 
 function mapIntegrityIssueFromJson(value: unknown): IntegrityIssue {

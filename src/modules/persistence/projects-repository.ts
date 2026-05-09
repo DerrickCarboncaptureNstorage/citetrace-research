@@ -1,7 +1,7 @@
-import type { AiUseDisclosureRecord, AuditLogEvent, DocumentChunk, EvidenceItem, EvidencePassport, IntegrityReviewResult, JournalComplianceReview, ManuscriptProject, ManuscriptSection, PersistenceResult, RagPipelineStatus, ReviewerRiskSimulationResult, SourceDocument } from "@/modules/core/types";
+import type { AiUseDisclosureRecord, AuditLogEvent, ClaimRiskScore, DocumentChunk, EvidenceItem, EvidencePassport, IntegrityReviewResult, JournalComplianceReview, ManuscriptProject, ManuscriptSection, PersistenceResult, RagPipelineStatus, ReviewerRiskSimulationResult, SourceDocument } from "@/modules/core/types";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { initialEvidenceItems, initialManuscriptSections, mockAuditEvents, mockProjects, mockSourceDocuments } from "@/modules/projects/mock-data";
-import { mapAiDisclosure, mapAuditEvent, mapDocumentChunk, mapEvidenceItem, mapEvidencePassport, mapIntegrityReview, mapJournalComplianceIssue, mapJournalComplianceReview, mapProject, mapRagRun, mapReviewerRiskSimulation, mapSection, mapSourceDocument } from "./mappers";
+import { mapAiDisclosure, mapAuditEvent, mapClaimRiskScore, mapDocumentChunk, mapEvidenceItem, mapEvidencePassport, mapIntegrityReview, mapJournalComplianceIssue, mapJournalComplianceReview, mapProject, mapRagRun, mapReviewerRiskSimulation, mapSection, mapSourceDocument } from "./mappers";
 
 const fallbackNotice = "Supabase is not configured or is unavailable. Showing safe demo data; changes remain local to this MVP session.";
 
@@ -76,6 +76,7 @@ export async function getProjectWorkspace(projectId: string): Promise<Persistenc
   integrityReview?: IntegrityReviewResult;
   reviewerRiskSimulation?: ReviewerRiskSimulationResult;
   evidencePassport?: EvidencePassport;
+  claimRiskScores: ClaimRiskScore[];
   ragPipelineStatus: RagPipelineStatus;
 }>> {
   const { supabase, notice } = await getSupabaseReadClient();
@@ -91,11 +92,12 @@ export async function getProjectWorkspace(projectId: string): Promise<Persistenc
       integrityReview: undefined,
       reviewerRiskSimulation: undefined,
       evidencePassport: undefined,
+      claimRiskScores: [],
       ragPipelineStatus: emptyRagPipelineStatus()
     }, notice);
   }
 
-  const [evidence, sections, audit, sources, chunks, latestRun, complianceReviews, aiDisclosures, integrityReviews, reviewerRiskSimulations, evidencePassports] = await Promise.all([
+  const [evidence, sections, audit, sources, chunks, latestRun, complianceReviews, aiDisclosures, integrityReviews, reviewerRiskSimulations, evidencePassports, claimRiskScores] = await Promise.all([
     supabase.from("evidence_items").select("*").eq("project_id", projectId).order("created_at", { ascending: true }),
     supabase.from("manuscript_sections").select("*").eq("project_id", projectId).order("created_at", { ascending: true }),
     supabase.from("audit_logs").select("*").eq("project_id", projectId).order("created_at", { ascending: false }),
@@ -106,11 +108,12 @@ export async function getProjectWorkspace(projectId: string): Promise<Persistenc
     supabase.from("ai_use_disclosures").select("*").eq("project_id", projectId).order("updated_at", { ascending: false }).limit(1),
     supabase.from("integrity_reviews").select("*").eq("project_id", projectId).order("created_at", { ascending: false }).limit(1),
     supabase.from("reviewer_risk_simulations").select("*").eq("project_id", projectId).order("created_at", { ascending: false }).limit(1),
-    supabase.from("evidence_passports").select("*").eq("project_id", projectId).order("created_at", { ascending: false }).limit(1)
+    supabase.from("evidence_passports").select("*").eq("project_id", projectId).order("created_at", { ascending: false }).limit(1),
+    supabase.from("claim_risk_scores").select("*").eq("project_id", projectId).order("risk_score", { ascending: false })
   ]);
 
-  if (evidence.error || sections.error || audit.error || sources.error || chunks.error || latestRun.error || complianceReviews.error || aiDisclosures.error || integrityReviews.error || reviewerRiskSimulations.error || evidencePassports.error) {
-    const message = evidence.error?.message ?? sections.error?.message ?? audit.error?.message ?? sources.error?.message ?? chunks.error?.message ?? latestRun.error?.message ?? complianceReviews.error?.message ?? aiDisclosures.error?.message ?? integrityReviews.error?.message ?? reviewerRiskSimulations.error?.message ?? evidencePassports.error?.message ?? "Unknown Supabase workspace load error";
+  if (evidence.error || sections.error || audit.error || sources.error || chunks.error || latestRun.error || complianceReviews.error || aiDisclosures.error || integrityReviews.error || reviewerRiskSimulations.error || evidencePassports.error || claimRiskScores.error) {
+    const message = evidence.error?.message ?? sections.error?.message ?? audit.error?.message ?? sources.error?.message ?? chunks.error?.message ?? latestRun.error?.message ?? complianceReviews.error?.message ?? aiDisclosures.error?.message ?? integrityReviews.error?.message ?? reviewerRiskSimulations.error?.message ?? evidencePassports.error?.message ?? claimRiskScores.error?.message ?? "Unknown Supabase workspace load error";
     return fallback({
       evidenceItems: initialEvidenceItems,
       sections: initialManuscriptSections,
@@ -122,6 +125,7 @@ export async function getProjectWorkspace(projectId: string): Promise<Persistenc
       integrityReview: undefined,
       reviewerRiskSimulation: undefined,
       evidencePassport: undefined,
+      claimRiskScores: [],
       ragPipelineStatus: emptyRagPipelineStatus()
     }, `Supabase workspace load failed: ${message}. Showing safe demo data.`);
   }
@@ -159,6 +163,7 @@ export async function getProjectWorkspace(projectId: string): Promise<Persistenc
       integrityReview: integrityReviews.data?.[0] ? mapIntegrityReview(integrityReviews.data[0]) : undefined,
       reviewerRiskSimulation: reviewerRiskSimulations.data?.[0] ? mapReviewerRiskSimulation(reviewerRiskSimulations.data[0]) : undefined,
       evidencePassport: evidencePassports.data?.[0] ? mapEvidencePassport(evidencePassports.data[0]) : undefined,
+      claimRiskScores: claimRiskScores.data?.map(mapClaimRiskScore) ?? [],
       ragPipelineStatus: {
         sourceCount,
         chunkCount,
