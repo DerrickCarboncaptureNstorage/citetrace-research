@@ -9,6 +9,7 @@ import {
   History,
   LayoutDashboard,
   ListChecks,
+  Network,
   Plus,
   ShieldCheck,
   TableProperties,
@@ -20,18 +21,19 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Notice } from "@/components/ui/notice";
 import { formatDate } from "@/lib/utils";
-import type { AuditLogEvent, ChecklistItem, EvidenceItem, ManuscriptProject, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AuditLogEvent, ChecklistItem, EvidenceItem, ManuscriptProject, RagPipelineStatus, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 import { runDeterministicIntegrityReview } from "@/modules/integrity/integrity-checker";
 import { buildJournalChecklist } from "@/modules/journals/checklist";
 import type { JournalProfile } from "@/modules/core/types";
 import { appendAuditLogAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction } from "@/modules/persistence/actions";
 
-const tabs = ["Overview", "Source Library", "Journal Checklist", "Evidence Matrix", "Manuscript Sections", "Integrity Review", "Audit Log"] as const;
+const tabs = ["Overview", "Source Library", "RAG Pipeline", "Journal Checklist", "Evidence Matrix", "Manuscript Sections", "Integrity Review", "Audit Log"] as const;
 type Tab = (typeof tabs)[number];
 
 const tabIcons: Record<Tab, React.ComponentType<{ className?: string }>> = {
   Overview: LayoutDashboard,
   "Source Library": Upload,
+  "RAG Pipeline": Network,
   "Journal Checklist": ListChecks,
   "Evidence Matrix": TableProperties,
   "Manuscript Sections": FileText,
@@ -48,6 +50,7 @@ export function WorkspaceClient({
   initialSections,
   initialAuditEvents,
   initialSourceDocuments,
+  initialRagPipelineStatus,
   persistenceMode,
   persistenceNotice
 }: {
@@ -57,6 +60,7 @@ export function WorkspaceClient({
   initialSections: ManuscriptSection[];
   initialAuditEvents: AuditLogEvent[];
   initialSourceDocuments: SourceDocument[];
+  initialRagPipelineStatus: RagPipelineStatus;
   persistenceMode: PersistenceMode;
   persistenceNotice?: string;
 }) {
@@ -140,6 +144,7 @@ export function WorkspaceClient({
       <div className="mt-6">
         {activeTab === "Overview" ? <Overview project={project} profile={profile} checklistItems={checklistItems} issueCount={integrityIssues.length} /> : null}
         {activeTab === "Source Library" ? <SourceLibrary sources={sourceDocuments} setSources={setSourceDocuments} onAudit={addAudit} onSave={saveSources} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
+        {activeTab === "RAG Pipeline" ? <RagPipelinePanel status={initialRagPipelineStatus} sourceCount={sourceDocuments.length} persistenceMode={persistenceMode} /> : null}
         {activeTab === "Journal Checklist" ? <JournalChecklist items={checklistItems} /> : null}
         {activeTab === "Evidence Matrix" ? <EvidenceMatrix items={evidenceItems} setItems={setEvidenceItems} onAudit={addAudit} onSave={saveEvidence} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
         {activeTab === "Manuscript Sections" ? <SectionEditor sections={sections} setSections={setSections} onAudit={addAudit} onSave={saveSections} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
@@ -393,6 +398,79 @@ function SourceLibrary({
         </div>
       )}
     </div>
+  );
+}
+
+function RagPipelinePanel({ status, sourceCount, persistenceMode }: { status: RagPipelineStatus; sourceCount: number; persistenceMode: PersistenceMode }) {
+  const rows = [
+    ["Source ingestion", status.ingestionStatus, `${sourceCount} source metadata records in the current workspace.`],
+    ["Chunking", status.chunkingStatus, `${status.chunkCount} document chunks represented in the retrieval model.`],
+    ["Embeddings", status.embeddingStatus, `${status.embeddedChunkCount} embedded, ${status.unembeddedChunkCount} not embedded, ${status.failedEmbeddingCount} failed.`],
+    ["Retrieval", status.retrievalStatus, "Vector, keyword, and hybrid retrieval interfaces are present; generation is disabled."]
+  ] as const;
+
+  return (
+    <div className="grid gap-5">
+      <Notice title="LLM generation not enabled yet" tone="warning">
+        This panel tracks retrieval readiness only. CiteTrace does not generate manuscript claims, citations, or narrative text from RAG in Phase 5.
+      </Notice>
+
+      <div className="grid gap-4 md:grid-cols-4">
+        <RagMetric label="Sources" value={sourceCount} />
+        <RagMetric label="Chunks" value={status.chunkCount} />
+        <RagMetric label="Embedded" value={status.embeddedChunkCount} />
+        <RagMetric label="Failed embeddings" value={status.failedEmbeddingCount} />
+      </div>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">RAG pipeline readiness</h2>
+          <p className="mt-1 text-sm text-slate-600">Foundation status for ingestion, chunking, embeddings, and retrieval.</p>
+        </CardHeader>
+        <CardBody>
+          <div className="grid gap-3">
+            {rows.map(([label, value, detail]) => (
+              <div key={label} className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <h3 className="font-semibold text-ink">{label}</h3>
+                  <Badge tone={value === "Completed" ? "good" : value === "Failed" ? "danger" : "warn"}>{value}</Badge>
+                </div>
+                <p className="mt-2 text-sm leading-6 text-slate-600">{detail}</p>
+              </div>
+            ))}
+          </div>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Last RAG run</h2>
+        </CardHeader>
+        <CardBody>
+          {status.latestRun ? (
+            <div className="grid gap-2 text-sm text-slate-700">
+              <div><strong className="text-ink">Type:</strong> {status.latestRun.runType}</div>
+              <div><strong className="text-ink">Status:</strong> {status.latestRun.status}</div>
+              <div><strong className="text-ink">Message:</strong> {status.latestRun.message}</div>
+              <div><strong className="text-ink">Updated:</strong> {formatDate(status.latestRun.updatedAt)}</div>
+            </div>
+          ) : (
+            <EmptyState title="No RAG runs yet" description={persistenceMode === "supabase" ? "Ingestion and retrieval run records will appear here once configured." : "Demo mode has no persisted RAG run records."} />
+          )}
+        </CardBody>
+      </Card>
+    </div>
+  );
+}
+
+function RagMetric({ label, value }: { label: string; value: number }) {
+  return (
+    <Card>
+      <CardBody className="p-4 sm:p-5">
+        <p className="text-sm text-slate-500">{label}</p>
+        <p className="mt-2 text-3xl font-semibold text-ink">{value}</p>
+      </CardBody>
+    </Card>
   );
 }
 

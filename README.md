@@ -43,6 +43,9 @@ Copy `.env.example` to `.env.local` and fill in local Supabase values when ready
 NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_ANON_KEY=
 SUPABASE_SERVICE_ROLE_KEY=
+OPENAI_API_KEY=
+OPENAI_BASE_URL=https://api.openai.com/v1
+OPENAI_EMBEDDING_MODEL=text-embedding-3-small
 ```
 
 Do not commit real secrets.
@@ -65,6 +68,7 @@ supabase/migrations/0001_initial_schema.sql
 supabase/migrations/0002_persistence_foundation.sql
 supabase/migrations/0003_auth_and_audit_policies.sql
 supabase/migrations/0004_source_library_rag_foundation.sql
+supabase/migrations/0005_embeddings_pgvector_retrieval.sql
 ```
 
 The schema is RLS-ready. User-owned tables include `user_id` fields and policies that scope access to `auth.uid()`.
@@ -102,7 +106,23 @@ Phase 4 adds the source library and RAG data model foundation:
 - typed ingestion service interfaces for text extraction, metadata extraction, and chunking
 - typed retrieval service interfaces for embeddings, vector search, hybrid search, and context packet generation
 
-RAG is not configured yet. The MVP does not parse files, call LLMs, create embeddings, generate claims, or invent citations. All service implementations return explicit not-configured messages until real ingestion and retrieval integrations are added.
+RAG is not configured yet. The MVP does not parse files, call LLMs, generate claims, or invent citations. All generation-facing service implementations return explicit not-configured messages until real ingestion and retrieval integrations are added.
+
+## Embeddings And Retrieval Foundation
+
+Phase 5 adds an embeddings and pgvector retrieval foundation:
+
+- embedding provider interface
+- OpenAI-compatible embedding adapter using environment variables only
+- deterministic mock embedding provider for demo/development utilities
+- document chunk embedding status fields
+- pgvector similarity search RPC: `match_document_chunks`
+- keyword fallback search RPC: `keyword_document_chunks`
+- hybrid retrieval-ready result format
+- source-grounded context packet structure
+- RAG Pipeline workspace panel
+
+This phase does not call drafting LLMs, generate manuscript claims, or invent citations. Context packets are retrieval inputs only and must be author-verified against original sources before any manuscript use.
 
 ## Project Structure
 
@@ -132,6 +152,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Editable evidence matrix with authenticated Supabase save action and local fallback when env vars are absent
 - Editable section-based manuscript editor with authenticated Supabase save action and local fallback when env vars are absent
 - Source Library tab with manual source metadata and upload placeholders
+- RAG Pipeline tab with ingestion, chunking, embedding, retrieval, and last-run status
 - Deterministic integrity review that flags unsupported evidence, missing identifiers, weak evidence, empty sections, missing required statements, missing checklist items, and unapproved sections
 - Multi-agent TypeScript skeleton for LiteratureAgent, EvidenceAgent, DraftingAgent, IntegrityAgent, and JournalComplianceAgent
 
@@ -139,7 +160,8 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 
 - Full organization/team membership is not implemented yet.
 - Email confirmation behavior depends on the Supabase Auth project settings.
-- No PDF ingestion, DOI lookup, RAG, LLM drafting, citation verification, or export pipeline is implemented yet.
+- No PDF ingestion, DOI lookup, drafting LLM, citation verification, or export pipeline is implemented yet.
+- Embedding and retrieval interfaces exist, but no UI action currently launches ingestion or embedding jobs.
 - Source upload controls are placeholders and do not parse or store files yet.
 - Agent classes intentionally return: `Not implemented in MVP. Requires RAG/LLM integration.`
 - Journal profiles are starter templates and must be verified against each journal's current author instructions.

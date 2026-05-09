@@ -1,4 +1,4 @@
-import type { AuditLogEvent, EvidenceItem, ManuscriptProject, ManuscriptSection, ProjectStatus, ReviewStatus, SourceDocument, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AuditLogEvent, DocumentChunk, EvidenceItem, ManuscriptProject, ManuscriptSection, ProjectStatus, RagRun, RagRunStatus, ReviewStatus, SourceDocument, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 
 type ProjectRow = {
   id: string;
@@ -69,6 +69,35 @@ type SourceDocumentRow = {
   author_verified: boolean;
   notes?: string | null;
   storage_path?: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+type DocumentChunkRow = {
+  id: string;
+  user_id?: string | null;
+  project_id: string;
+  source_document_id: string;
+  chunk_index: number;
+  content: string;
+  page_number?: number | null;
+  token_count?: number | null;
+  embedding_status?: string | null;
+  embedding_model?: string | null;
+  embedding_dimensions?: number | null;
+  metadata?: Record<string, unknown> | null;
+  created_at: string;
+};
+
+type RagRunRow = {
+  id: string;
+  user_id?: string | null;
+  project_id: string;
+  run_type: "ingestion" | "retrieval" | "context_packet";
+  status: string;
+  input?: Record<string, unknown> | null;
+  output?: Record<string, unknown> | null;
+  message?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -150,6 +179,39 @@ export function mapSourceDocument(row: SourceDocumentRow): SourceDocument {
     authorVerified: row.author_verified,
     notes: row.notes ?? "",
     storagePath: row.storage_path ?? undefined,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+export function mapDocumentChunk(row: DocumentChunkRow): DocumentChunk {
+  return {
+    id: row.id,
+    sourceDocumentId: row.source_document_id,
+    projectId: row.project_id,
+    userId: row.user_id ?? undefined,
+    chunkIndex: row.chunk_index,
+    content: row.content,
+    pageNumber: row.page_number ?? undefined,
+    tokenCount: row.token_count ?? undefined,
+    embeddingStatus: row.embedding_status === "Embedded" ? "Embedded" : row.embedding_status === "Failed" ? "Failed" : "Not embedded",
+    embeddingModel: row.embedding_model ?? undefined,
+    embeddingDimensions: row.embedding_dimensions ?? undefined,
+    metadata: row.metadata ?? {},
+    createdAt: row.created_at
+  };
+}
+
+export function mapRagRun(row: RagRunRow): RagRun {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    userId: row.user_id ?? undefined,
+    runType: row.run_type,
+    status: row.status as RagRunStatus,
+    input: row.input ?? {},
+    output: row.output ?? {},
+    message: row.message ?? "",
     createdAt: row.created_at,
     updatedAt: row.updated_at
   };

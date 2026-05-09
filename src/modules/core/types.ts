@@ -7,6 +7,7 @@ export type IssueSeverity = "High" | "Medium" | "Low";
 export type SourceType = "PDF" | "Dataset" | "Notes" | "Web" | "DOI" | "Manual";
 export type SourceVerificationStatus = "Unverified" | "Needs Review" | "Verified" | "Rejected";
 export type RagRunStatus = "Not configured" | "Queued" | "Running" | "Completed" | "Failed";
+export type EmbeddingStatus = "Not embedded" | "Embedded" | "Failed";
 
 export type JournalProfile = {
   id: string;
@@ -130,6 +131,9 @@ export type DocumentChunk = {
   content: string;
   pageNumber?: number;
   tokenCount?: number;
+  embeddingStatus: EmbeddingStatus;
+  embeddingModel?: string;
+  embeddingDimensions?: number;
   metadata: Record<string, unknown>;
   createdAt: string;
 };
@@ -145,6 +149,34 @@ export type RagRun = {
   message: string;
   createdAt: string;
   updatedAt: string;
+};
+
+export type RetrievalMatch = {
+  chunk: DocumentChunk;
+  source: Pick<SourceDocument, "id" | "title" | "authors" | "year" | "doi" | "url" | "venue" | "sourceType" | "verificationStatus" | "authorVerified">;
+  score: number;
+  matchType: "vector" | "keyword" | "hybrid";
+  evidenceExcerpt: string;
+};
+
+export type SourceGroundedContextPacket = {
+  query: string;
+  matches: RetrievalMatch[];
+  warnings: string[];
+  generatedAt: string;
+};
+
+export type RagPipelineStatus = {
+  sourceCount: number;
+  chunkCount: number;
+  embeddedChunkCount: number;
+  unembeddedChunkCount: number;
+  failedEmbeddingCount: number;
+  latestRun?: RagRun;
+  ingestionStatus: RagRunStatus;
+  chunkingStatus: RagRunStatus;
+  embeddingStatus: RagRunStatus;
+  retrievalStatus: RagRunStatus;
 };
 
 export type PersistenceMode = "supabase" | "mock";
