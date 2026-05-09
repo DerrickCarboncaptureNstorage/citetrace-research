@@ -5,7 +5,7 @@ const now = "2026-05-08T09:00:00.000Z";
 export const mockProjects: ManuscriptProject[] = [
   {
     id: "project-ccus-basalt",
-    title: "Mineral trapping considerations for basalt-hosted CO2 storage",
+    title: "Mineral trapping considerations for basalt-hosted CO₂ storage",
     researchField: "Geoscience / Earth Sciences",
     articleType: "Review article",
     abstractOrIdea: "Author-supplied concept for a traceable review of monitoring and mineral trapping evidence.",
