@@ -1,16 +1,17 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { AuditLogEvent, ComplianceStatus, DocumentChunk, EvidenceItem, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
+import type { AuditLogEvent, ChecklistItem, ComplianceStatus, DocumentChunk, EvidenceItem, IntegrityReviewResult, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { journalProfiles } from "@/modules/journals/profiles";
 import type { NewProjectInput } from "@/modules/projects/schemas";
 import { initialManuscriptSections } from "@/modules/projects/mock-data";
 import { runJournalComplianceAgent } from "@/modules/agents/journal-compliance-agent";
+import { runIntegrityAgentReview } from "@/modules/integrity/integrity-checker";
 import { MvpChunkingService, MvpMetadataExtractionService, MvpTextExtractionService, inferSourceType } from "@/modules/rag/ingestion";
 import { MockEmbeddingProvider, getDefaultEmbeddingProvider } from "@/modules/rag/embeddings";
 import { SupabaseRetrievalService, buildContextPacket, deterministicVectorSearch, keywordFallbackSearch } from "@/modules/rag/retrieval";
-import { mapDocumentChunk, mapJournalComplianceIssue, mapJournalComplianceReview, mapProject, mapSourceDocument } from "./mappers";
+import { mapDocumentChunk, mapIntegrityReview, mapJournalComplianceIssue, mapJournalComplianceReview, mapProject, mapSourceDocument } from "./mappers";
 
 type PersistenceActionResult<T = unknown> = {
   ok: boolean;
@@ -34,6 +35,19 @@ type EmbeddingBatchPayload = {
 type RetrievalActionPayload = {
   matches: RetrievalMatch[];
   contextPacket: SourceGroundedContextPacket;
+};
+
+type IntegrityReviewActionInput = {
+  projectId: string;
+  evidenceItems: EvidenceItem[];
+  sections: ManuscriptSection[];
+  checklistItems: ChecklistItem[];
+  sourceDocuments: SourceDocument[];
+  documentChunks: DocumentChunk[];
+  retrievalMatches: RetrievalMatch[];
+  contextPacket: SourceGroundedContextPacket | null;
+  complianceReview?: JournalComplianceReview;
+  auditEvents: AuditLogEvent[];
 };
 
 async function requireSupabaseUser() {
@@ -596,6 +610,51 @@ export async function updateComplianceIssueStatusAction(projectId: string, issue
 
   revalidatePath(`/projects/${projectId}`);
   return { ok: true, mode: "supabase", data: mapJournalComplianceIssue(data), message: "Compliance issue updated." };
+}
+
+export async function runIntegrityReviewAction(input: IntegrityReviewActionInput): Promise<PersistenceActionResult<IntegrityReviewResult>> {
+  const review = runIntegrityAgentReview(input);
+  const { supabase, userId, message } = await requireSupabaseUser();
+  if (!supabase || !userId) {
+    return { ok: true, mode: "mock", data: review, message: `Deterministic integrity review completed. ${message}` };
+  }
+
+  const { data, error } = await supabase
+    .from("integrity_reviews")
+    .insert({
+      id: review.id,
+      user_id: userId,
+      project_id: input.projectId,
+      review_type: review.reviewType,
+      status: review.status,
+      issues: review.issues,
+      summary: {
+        score: review.score,
+        scoreExplanation: review.scoreExplanation,
+        severitySummary: review.severitySummary,
+        categorySummary: review.categorySummary
+      },
+      integrity_score: review.score,
+      score_explanation: review.scoreExplanation,
+      severity_summary: review.severitySummary,
+      category_summary: review.categorySummary
+    })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    return { ok: false, mode: "supabase", message: `Integrity review save failed: ${error?.message ?? "No row returned"}` };
+  }
+
+  await appendAuditLog(input.projectId, "integrity review run", `Deterministic integrity review completed with score ${review.score}/100 and ${review.issues.length} issues.`, userId);
+  revalidatePath(`/projects/${input.projectId}`);
+
+  return {
+    ok: true,
+    mode: "supabase",
+    data: mapIntegrityReview(data),
+    message: `Deterministic integrity review completed with score ${review.score}/100.`
+  };
 }
 
 export async function appendAuditLogAction(projectId: string, event: Pick<AuditLogEvent, "action" | "details" | "actor">): Promise<PersistenceActionResult> {

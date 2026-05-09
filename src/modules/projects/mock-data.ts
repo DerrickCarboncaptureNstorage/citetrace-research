@@ -6,7 +6,7 @@ export const mockProjects: ManuscriptProject[] = [
   {
     id: "project-ccus-basalt",
     title: "Mineral trapping considerations for basalt-hosted CO2 storage",
-    researchField: "CCUS and geoscience",
+    researchField: "Geoscience / Earth Sciences",
     articleType: "Review article",
     abstractOrIdea: "Author-supplied concept for a traceable review of monitoring and mineral trapping evidence.",
     targetJournal: "Elsevier-style journal",
@@ -19,7 +19,7 @@ export const mockProjects: ManuscriptProject[] = [
   {
     id: "project-energy-transition",
     title: "Evidence requirements for regional energy-transition scenario studies",
-    researchField: "Energy transition",
+    researchField: "Environmental Science",
     articleType: "Research article",
     abstractOrIdea: "Initial project shell awaiting author-uploaded datasets and literature.",
     targetJournal: "Generic academic journal",

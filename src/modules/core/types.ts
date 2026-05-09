@@ -3,7 +3,8 @@ export type ReviewStatus = "Not started" | "Drafted" | "Needs Review" | "Approve
 export type ProjectStatus = "Planning" | "Drafting" | "Integrity Review" | "Ready for author review";
 export type EvidenceStrength = "Strong" | "Moderate" | "Weak" | "Unsupported";
 export type ClaimType = "Direct evidence" | "Inference" | "Background" | "Author's own result";
-export type IssueSeverity = "High" | "Medium" | "Low";
+export type IssueSeverity = "Critical" | "High" | "Medium" | "Low";
+export type IntegrityCategory = "Evidence" | "Citation" | "Journal Compliance" | "Responsible AI" | "Manuscript Completeness" | "Auditability" | "Author Review";
 export type ComplianceStatus = "Complete" | "Missing" | "Needs Review" | "Not Applicable";
 export type RetrievalSource = "RAG" | "Uploaded PDF" | "Dataset" | "Manual";
 export type EvidenceProposalStatus = "Draft" | "Accepted" | "Rejected";
@@ -70,6 +71,17 @@ export type EvidenceItem = {
   notes: string;
 };
 
+export type ResearchFieldProfile = {
+  id: string;
+  name: string;
+  expectedEvidenceTypes: string[];
+  commonManuscriptRisks: string[];
+  reproducibilityChecks: string[];
+  ethicsComplianceConsiderations: string[];
+  recommendedManuscriptStructureNotes: string[];
+  fieldSpecificIntegrityChecks: string[];
+};
+
 export type EvidenceProposal = {
   id: string;
   projectId?: string;
@@ -107,9 +119,24 @@ export type ManuscriptSection = {
 export type IntegrityIssue = {
   id: string;
   severity: IssueSeverity;
+  category: IntegrityCategory;
   issueTitle: string;
   explanation: string;
   recommendedFix: string;
+  relatedId?: string;
+};
+
+export type IntegrityReviewResult = {
+  id: string;
+  projectId?: string;
+  reviewType: "MVP deterministic integrity review";
+  status: "Completed";
+  score: number;
+  scoreExplanation: string;
+  issues: IntegrityIssue[];
+  severitySummary: Record<IssueSeverity, number>;
+  categorySummary: Record<IntegrityCategory, number>;
+  createdAt: string;
 };
 
 export type AuditLogEvent = {

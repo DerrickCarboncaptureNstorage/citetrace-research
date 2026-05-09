@@ -28,7 +28,7 @@ export default async function DashboardPage() {
           <div>
             <Badge tone="info">Authentication-ready MVP workspace</Badge>
             <h1 className="mt-3 text-3xl font-semibold text-ink">Manuscript projects</h1>
-            <p className="mt-2 max-w-2xl text-slate-600">Create and review journal-specific manuscript workspaces. Supabase is used when configured, with safe demo fallback otherwise.</p>
+            <p className="mt-2 max-w-2xl text-slate-600">Create and review evidence-traceable manuscript workspaces for researchers across disciplines. Supabase is used when configured, with safe demo fallback otherwise.</p>
           </div>
           <ButtonLink href="/dashboard/new" className="w-full sm:w-auto">
             <FilePlus2 className="h-4 w-4" />
@@ -59,7 +59,7 @@ export default async function DashboardPage() {
           {projects.length === 0 ? (
             <EmptyState
               title="No manuscript projects yet"
-              description="Create a project shell before adding evidence, journal requirements, and manuscript sections."
+              description="Create a project shell before adding evidence, field context, journal requirements, and manuscript sections."
               action={<ButtonLink href="/dashboard/new">Create project</ButtonLink>}
             />
           ) : (

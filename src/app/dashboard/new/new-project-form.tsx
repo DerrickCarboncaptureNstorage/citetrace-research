@@ -8,6 +8,7 @@ import { CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
 import { Notice } from "@/components/ui/notice";
+import { researchFieldProfiles } from "@/modules/fields/profiles";
 import { journalProfiles } from "@/modules/journals/profiles";
 import { createProjectAction } from "@/modules/persistence/actions";
 import { newProjectSchema, type NewProjectInput } from "@/modules/projects/schemas";
@@ -67,13 +68,10 @@ export function NewProjectForm() {
             <input className={inputClass} {...register("title")} />
           </Field>
           <div className="grid gap-5 md:grid-cols-2">
-            <Field label="Research field" error={errors.researchField?.message}>
+            <Field label="Research field profile" error={errors.researchField?.message}>
               <select className={inputClass} {...register("researchField")}>
                 <option value="">Select</option>
-                <option>CCUS and geoscience</option>
-                <option>Environmental science</option>
-                <option>Energy transition</option>
-                <option>Geoscience</option>
+                {researchFieldProfiles.map((profile) => <option key={profile.id}>{profile.name}</option>)}
               </select>
             </Field>
             <Field label="Article type" error={errors.articleType?.message}>
@@ -94,7 +92,7 @@ export function NewProjectForm() {
             <textarea className={inputClass} rows={4} {...register("objective")} />
           </Field>
           <Field label="Keywords" error={errors.keywords?.message}>
-            <input className={inputClass} placeholder="CCUS, monitoring, mineral trapping" {...register("keywords")} />
+            <input className={inputClass} placeholder="method, dataset, theory, intervention, archive, model" {...register("keywords")} />
           </Field>
           <Field label="Author notes" error={errors.authorNotes?.message}>
             <textarea className={inputClass} rows={4} {...register("authorNotes")} />

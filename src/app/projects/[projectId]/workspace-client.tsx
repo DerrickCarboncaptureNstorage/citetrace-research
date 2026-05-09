@@ -25,13 +25,13 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Notice } from "@/components/ui/notice";
 import { formatDate } from "@/lib/utils";
-import type { AuditLogEvent, ChecklistItem, ComplianceStatus, DocumentChunk, EvidenceItem, EvidenceProposal, JournalComplianceReview, ManuscriptProject, RagPipelineStatus, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AuditLogEvent, ChecklistItem, ComplianceStatus, DocumentChunk, EvidenceItem, EvidenceProposal, IntegrityCategory, IntegrityReviewResult, IssueSeverity, JournalComplianceReview, ManuscriptProject, RagPipelineStatus, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 import { runEvidenceAgent, proposalToEvidenceItem, validateEvidenceProposal } from "@/modules/agents/evidence-agent";
-import { runDeterministicIntegrityReview } from "@/modules/integrity/integrity-checker";
+import { runIntegrityAgentReview } from "@/modules/integrity/integrity-checker";
 import { buildJournalChecklist } from "@/modules/journals/checklist";
 import { journalProfiles } from "@/modules/journals/profiles";
 import type { JournalProfile } from "@/modules/core/types";
-import { appendAuditLogAction, generateEmbeddingsForProjectAction, generateEmbeddingsForSourceAction, ingestSourceFileAction, runJournalComplianceReviewAction, runRetrievalQueryAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction, updateComplianceIssueStatusAction } from "@/modules/persistence/actions";
+import { appendAuditLogAction, generateEmbeddingsForProjectAction, generateEmbeddingsForSourceAction, ingestSourceFileAction, runIntegrityReviewAction, runJournalComplianceReviewAction, runRetrievalQueryAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction, updateComplianceIssueStatusAction } from "@/modules/persistence/actions";
 
 const tabs = ["Overview", "Source Library", "RAG Pipeline", "Evidence Agent", "Journal Compliance", "Journal Checklist", "Evidence Matrix", "Manuscript Sections", "Integrity Review", "Audit Log"] as const;
 type Tab = (typeof tabs)[number];
@@ -60,6 +60,7 @@ export function WorkspaceClient({
   initialSourceDocuments,
   initialDocumentChunks,
   initialComplianceReview,
+  initialIntegrityReview,
   initialRagPipelineStatus,
   persistenceMode,
   persistenceNotice
@@ -72,6 +73,7 @@ export function WorkspaceClient({
   initialSourceDocuments: SourceDocument[];
   initialDocumentChunks: DocumentChunk[];
   initialComplianceReview?: JournalComplianceReview;
+  initialIntegrityReview?: IntegrityReviewResult;
   initialRagPipelineStatus: RagPipelineStatus;
   persistenceMode: PersistenceMode;
   persistenceNotice?: string;
@@ -88,11 +90,20 @@ export function WorkspaceClient({
   const [rejectedProposalReasons, setRejectedProposalReasons] = useState<Array<{ matchId: string; reason: string }>>([]);
   const [complianceProfileId, setComplianceProfileId] = useState(profile.id);
   const [complianceReview, setComplianceReview] = useState<JournalComplianceReview | undefined>(initialComplianceReview);
+  const [integrityReview, setIntegrityReview] = useState<IntegrityReviewResult>(() => initialIntegrityReview ?? runIntegrityAgentReview({
+    projectId: project.id,
+    evidenceItems: initialEvidenceItems,
+    sections: initialSections,
+    checklistItems: buildJournalChecklist(profile, initialSections),
+    sourceDocuments: initialSourceDocuments,
+    documentChunks: initialDocumentChunks,
+    complianceReview: initialComplianceReview,
+    auditEvents: initialAuditEvents
+  }));
   const [statusMessage, setStatusMessage] = useState<string | null>(persistenceNotice ?? null);
   const [isPending, startTransition] = useTransition();
 
   const checklistItems = useMemo(() => buildJournalChecklist(profile, sections), [profile, sections]);
-  const integrityIssues = useMemo(() => runDeterministicIntegrityReview({ evidenceItems, sections, checklistItems }), [evidenceItems, sections, checklistItems]);
   const ragPipelineStatus = useMemo(() => deriveRagPipelineStatus(initialRagPipelineStatus, sourceDocuments, documentChunks), [initialRagPipelineStatus, sourceDocuments, documentChunks]);
 
   const addAudit = (action: string, details: string, persist = true) => {
@@ -266,6 +277,28 @@ export function WorkspaceClient({
     }
   };
 
+  const runIntegrityReview = () => {
+    startTransition(async () => {
+      const result = await runIntegrityReviewAction({
+        projectId: project.id,
+        evidenceItems,
+        sections,
+        checklistItems,
+        sourceDocuments,
+        documentChunks,
+        retrievalMatches,
+        contextPacket,
+        complianceReview,
+        auditEvents
+      });
+      setStatusMessage(result.message);
+      if (result.data) {
+        setIntegrityReview(result.data);
+        addAudit("integrity review run", `Deterministic integrity review completed with score ${result.data.score}/100.`, false);
+      }
+    });
+  };
+
   return (
     <div>
       <Notice title={persistenceMode === "supabase" ? "Supabase persistence" : "Demo fallback mode"} tone={persistenceMode === "supabase" ? "safety" : "info"} className="mb-5">
@@ -287,7 +320,7 @@ export function WorkspaceClient({
         })}
       </div>
       <div className="mt-6">
-        {activeTab === "Overview" ? <Overview project={project} profile={profile} checklistItems={checklistItems} issueCount={integrityIssues.length} /> : null}
+        {activeTab === "Overview" ? <Overview project={project} profile={profile} checklistItems={checklistItems} issueCount={integrityReview.issues.length} /> : null}
         {activeTab === "Source Library" ? <SourceLibrary projectId={project.id} sources={sourceDocuments} chunks={documentChunks} setSources={setSourceDocuments} setChunks={setDocumentChunks} onAudit={addAudit} onSave={saveSources} onEmbedSource={embedSource} isSaving={isPending} startTransition={startTransition} setStatusMessage={setStatusMessage} persistenceMode={persistenceMode} /> : null}
         {activeTab === "RAG Pipeline" ? <RagPipelinePanel status={ragPipelineStatus} sourceCount={sourceDocuments.length} chunks={documentChunks} matches={retrievalMatches} contextPacket={contextPacket} onEmbedProject={embedProject} onRunRetrieval={runRetrieval} isPending={isPending} persistenceMode={persistenceMode} /> : null}
         {activeTab === "Evidence Agent" ? <EvidenceAgentPanel matches={retrievalMatches} contextPacket={contextPacket} proposals={evidenceProposals} rejected={rejectedProposalReasons} onRun={runEvidenceProposalGeneration} onUpdate={updateEvidenceProposal} onAccept={acceptEvidenceProposal} onReject={rejectEvidenceProposal} /> : null}
@@ -295,7 +328,7 @@ export function WorkspaceClient({
         {activeTab === "Journal Checklist" ? <JournalChecklist items={checklistItems} /> : null}
         {activeTab === "Evidence Matrix" ? <EvidenceMatrix items={evidenceItems} setItems={setEvidenceItems} onAudit={addAudit} onSave={saveEvidence} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
         {activeTab === "Manuscript Sections" ? <SectionEditor sections={sections} setSections={setSections} onAudit={addAudit} onSave={saveSections} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
-        {activeTab === "Integrity Review" ? <IntegrityReview issues={integrityIssues} /> : null}
+        {activeTab === "Integrity Review" ? <IntegrityReview review={integrityReview} onRun={runIntegrityReview} isPending={isPending} /> : null}
         {activeTab === "Audit Log" ? <AuditLog events={auditEvents} /> : null}
       </div>
     </div>
@@ -319,7 +352,7 @@ function Overview({ project, profile, checklistItems, issueCount }: { project: M
         </CardHeader>
         <CardBody>
           <div className="grid gap-3 text-sm text-slate-700">
-            <div><strong className="text-ink">Research field:</strong> {project.researchField}</div>
+            <div><strong className="text-ink">Research field profile:</strong> {project.researchField}</div>
             <div><strong className="text-ink">Article type:</strong> {project.articleType}</div>
             <div><strong className="text-ink">Target journal:</strong> {project.targetJournal}</div>
             <div><strong className="text-ink">Updated:</strong> {formatDate(project.updatedAt)}</div>
@@ -1414,44 +1447,113 @@ function SectionEditor({
   );
 }
 
-function IntegrityReview({ issues }: { issues: ReturnType<typeof runDeterministicIntegrityReview> }) {
-  const high = issues.filter((issue) => issue.severity === "High").length;
-  const medium = issues.filter((issue) => issue.severity === "Medium").length;
-  const low = issues.filter((issue) => issue.severity === "Low").length;
+function IntegrityReview({ review, onRun, isPending }: { review: IntegrityReviewResult; onRun: () => void; isPending: boolean }) {
+  const [severityFilter, setSeverityFilter] = useState<IssueSeverity | "All">("All");
+  const [categoryFilter, setCategoryFilter] = useState<IntegrityCategory | "All">("All");
+  const issues = review.issues.filter((issue) => (
+    (severityFilter === "All" || issue.severity === severityFilter)
+    && (categoryFilter === "All" || issue.category === categoryFilter)
+  ));
+  const categories: Array<IntegrityCategory | "All"> = ["All", "Evidence", "Citation", "Journal Compliance", "Responsible AI", "Manuscript Completeness", "Auditability", "Author Review"];
 
   return (
-    <Card>
-      <CardHeader>
-        <h2 className="text-xl font-semibold">MVP deterministic review</h2>
-        <p className="mt-1 text-sm text-slate-600">Rule-based checks only. This is not a full AI review.</p>
-      </CardHeader>
-      <CardBody>
-        <div className="mb-5 grid gap-3 sm:grid-cols-3">
-          <SeverityMetric label="High" value={high} tone="danger" />
-          <SeverityMetric label="Medium" value={medium} tone="warn" />
-          <SeverityMetric label="Low" value={low} tone="neutral" />
-        </div>
-        {issues.length === 0 ? (
-          <EmptyState title="No deterministic issues found" description="This only means the MVP rule checks did not find issues. Human source and journal review are still required." />
-        ) : (
-          <div className="grid gap-3">
-            {issues.map((issue) => (
-              <div key={issue.id} className="rounded-md border border-slate-200 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="flex items-center gap-2 font-semibold">
-                    {issue.severity === "High" ? <AlertTriangle className="h-4 w-4 text-red-700" /> : <CheckCircle2 className="h-4 w-4 text-mineral" />}
-                    {issue.issueTitle}
-                  </h3>
-                  <Badge tone={issue.severity === "High" ? "danger" : issue.severity === "Medium" ? "warn" : "neutral"}>{issue.severity}</Badge>
-                </div>
-                <p className="mt-2 text-sm text-slate-600">{issue.explanation}</p>
-                <p className="mt-2 text-sm font-medium text-ink">{issue.recommendedFix}</p>
-              </div>
-            ))}
+    <div className="grid gap-5">
+      <Notice title="Not a publication guarantee" tone="warning">
+        This is a deterministic MVP integrity score, not a peer-review prediction, journal acceptance estimate, or publication guarantee.
+      </Notice>
+
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h2 className="text-xl font-semibold">Integrity Agent review</h2>
+              <p className="mt-1 text-sm text-slate-600">Rule-based checks over evidence, citations, manuscript completeness, compliance, auditability, and author review.</p>
+            </div>
+            <Button type="button" onClick={onRun} disabled={isPending} className="w-full sm:w-auto">
+              <ShieldCheck className="h-4 w-4" />
+              {isPending ? "Reviewing..." : "Run integrity review"}
+            </Button>
           </div>
-        )}
-      </CardBody>
-    </Card>
+        </CardHeader>
+        <CardBody>
+          <div className="grid gap-4 lg:grid-cols-[220px_1fr]">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-5 text-center">
+              <p className="text-sm font-medium text-slate-500">Deterministic MVP score</p>
+              <p className={`mt-3 text-5xl font-semibold ${review.score < 50 ? "text-red-700" : review.score < 80 ? "text-amber-700" : "text-emerald-700"}`}>{review.score}</p>
+              <p className="mt-1 text-sm text-slate-500">out of 100</p>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-white p-5">
+              <h3 className="font-semibold text-ink">Score explanation</h3>
+              <p className="mt-2 text-sm leading-6 text-slate-600">{review.scoreExplanation}</p>
+              <p className="mt-3 text-xs text-slate-500">Last run {formatDate(review.createdAt)}</p>
+            </div>
+          </div>
+
+          <div className="mt-5 grid gap-3 sm:grid-cols-4">
+            <SeverityMetric label="Critical" value={review.severitySummary.Critical} tone="danger" />
+            <SeverityMetric label="High" value={review.severitySummary.High} tone="danger" />
+            <SeverityMetric label="Medium" value={review.severitySummary.Medium} tone="warn" />
+            <SeverityMetric label="Low" value={review.severitySummary.Low} tone="neutral" />
+          </div>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Issue filters</h2>
+        </CardHeader>
+        <CardBody>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Severity">
+              <select className={inputClass} value={severityFilter} onChange={(event) => setSeverityFilter(event.target.value as IssueSeverity | "All")}>
+                {["All", "Critical", "High", "Medium", "Low"].map((value) => <option key={value}>{value}</option>)}
+              </select>
+            </Field>
+            <Field label="Category">
+              <select className={inputClass} value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value as IntegrityCategory | "All")}>
+                {categories.map((value) => <option key={value}>{value}</option>)}
+              </select>
+            </Field>
+          </div>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Integrity issues</h2>
+          <p className="mt-1 text-sm text-slate-600">Recommended actions are deterministic safeguards. Authors must verify all sources and statements.</p>
+        </CardHeader>
+        <CardBody>
+          {issues.length === 0 ? (
+            <EmptyState title="No matching deterministic issues" description="Adjust filters or rerun the review after making changes. Human source and journal review are still required." />
+          ) : (
+            <div className="grid gap-3">
+              {issues.map((issue) => (
+                <div key={issue.id} className="rounded-md border border-slate-200 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-2 font-semibold">
+                      {issue.severity === "Critical" || issue.severity === "High" ? <AlertTriangle className="h-4 w-4 text-red-700" /> : <CheckCircle2 className="h-4 w-4 text-mineral" />}
+                      {issue.issueTitle}
+                    </h3>
+                    <div className="flex flex-wrap gap-2">
+                      <Badge tone={issue.severity === "Critical" || issue.severity === "High" ? "danger" : issue.severity === "Medium" ? "warn" : "neutral"}>{issue.severity}</Badge>
+                      <Badge tone="info">{issue.category}</Badge>
+                    </div>
+                  </div>
+                  <p className="mt-2 text-sm text-slate-600">{issue.explanation}</p>
+                  <p className="mt-2 text-sm font-medium text-ink">{issue.recommendedFix}</p>
+                  {(issue.category === "Responsible AI" || issue.category === "Author Review") ? (
+                    <Notice title="Author review warning" tone="safety" className="mt-3">
+                      Do not submit or reuse this content until the author has reviewed the source, claim, and disclosure requirements.
+                    </Notice>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          )}
+        </CardBody>
+      </Card>
+    </div>
   );
 }
 

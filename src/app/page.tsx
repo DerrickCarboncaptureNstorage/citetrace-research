@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
 import { Notice } from "@/components/ui/notice";
+import { researchFieldProfiles } from "@/modules/fields/profiles";
 
 const valueCards = [
   ["Evidence traceability", "Connect major claims to uploaded literature, source passages, datasets, DOI or URL fields, and author review status."],
@@ -21,12 +22,12 @@ export default function HomePage() {
         <section className="bg-white">
           <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-[1.05fr_0.95fr] lg:items-center">
             <div>
-              <Badge tone="info">Journal-ready manuscripts backed by traceable evidence</Badge>
+              <Badge tone="info">Evidence-backed, journal-compliant manuscripts for every research field</Badge>
               <h1 className="mt-6 max-w-4xl text-4xl font-semibold leading-tight tracking-normal text-ink sm:text-5xl md:text-6xl">
                 CiteTrace Research
               </h1>
               <p className="mt-6 max-w-2xl text-lg leading-8 text-slate-700">
-                An evidence-traceable, journal-specific manuscript co-pilot for CCUS, geoscience, environmental science, and energy-transition researchers.
+                An evidence-traceable, journal-specific research integrity and manuscript preparation platform for researchers across all disciplines.
               </p>
               <div className="mt-8 flex flex-col gap-3 sm:flex-row">
                 <ButtonLink href="/dashboard" className="w-full sm:w-auto">
@@ -94,11 +95,17 @@ export default function HomePage() {
           <div className="mt-12 grid gap-8 rounded-lg border border-slate-200 bg-white p-6 shadow-panel sm:p-8 md:grid-cols-[0.7fr_1.3fr]">
             <div>
               <Database className="h-8 w-8 text-mineral" />
-              <h2 className="mt-4 text-2xl font-semibold">Built for technical research domains</h2>
+              <h2 className="mt-4 text-2xl font-semibold">Built for research across disciplines</h2>
             </div>
             <p className="text-base leading-8 text-slate-700">
-              CiteTrace focuses on workflows where source fidelity matters: CCUS, geoscience, environmental science, and energy-transition research. The MVP does not invent sources, citations, DOIs, datasets, journal rules, or claims. It gives authors structured places to verify evidence, disclose AI assistance, and check journal requirements before submission.
+              CiteTrace supports field-aware workflows for STEM, medicine, social sciences, humanities, business, engineering, environmental research, computer science, and earth sciences. CCUS, geoscience, and energy-transition projects remain strong examples, but the platform is not limited to those fields. The MVP does not invent sources, citations, DOIs, datasets, journal rules, or claims.
             </p>
+          </div>
+          <div className="mt-8">
+            <h2 className="text-2xl font-semibold text-ink">Starter research field profiles</h2>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {researchFieldProfiles.map((profile) => <Badge key={profile.id} tone="neutral">{profile.name}</Badge>)}
+            </div>
           </div>
           <Notice title="Responsible AI boundary" tone="safety" className="mt-6">
             CiteTrace supports research writing workflows, but authors remain responsible for source verification, disclosure, journal compliance, and final submission decisions.

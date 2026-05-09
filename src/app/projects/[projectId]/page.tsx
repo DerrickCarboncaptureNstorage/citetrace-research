@@ -28,7 +28,7 @@ export default async function ProjectWorkspacePage({ params }: { params: Promise
       <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
         <Badge tone="info">Project workspace</Badge>
         <h1 className="mt-3 text-3xl font-semibold">{project.title}</h1>
-        <p className="mt-2 max-w-3xl text-slate-600">Evidence matrix, journal checklist, manuscript sections, deterministic integrity checks, and audit trail for author-reviewed drafting.</p>
+        <p className="mt-2 max-w-3xl text-slate-600">Evidence matrix, field-aware source workflows, journal checklist, manuscript sections, deterministic integrity checks, and audit trail for author-reviewed preparation.</p>
         <div className="mt-8">
           <WorkspaceClient
             project={project}
@@ -39,6 +39,7 @@ export default async function ProjectWorkspacePage({ params }: { params: Promise
             initialSourceDocuments={workspaceResult.data.sourceDocuments}
             initialDocumentChunks={workspaceResult.data.documentChunks}
             initialComplianceReview={workspaceResult.data.complianceReview}
+            initialIntegrityReview={workspaceResult.data.integrityReview}
             initialRagPipelineStatus={workspaceResult.data.ragPipelineStatus}
             persistenceMode={workspaceResult.mode}
             persistenceNotice={workspaceResult.notice ?? projectResult.notice}

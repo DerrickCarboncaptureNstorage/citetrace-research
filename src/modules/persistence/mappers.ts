@@ -1,4 +1,4 @@
-import type { AuditLogEvent, ComplianceStatus, DocumentChunk, EvidenceItem, IssueSeverity, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ManuscriptSection, ProjectStatus, RagRun, RagRunStatus, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AuditLogEvent, ComplianceStatus, DocumentChunk, EvidenceItem, IntegrityCategory, IntegrityIssue, IntegrityReviewResult, IssueSeverity, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ManuscriptSection, ProjectStatus, RagRun, RagRunStatus, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 
 type ProjectRow = {
   id: string;
@@ -136,6 +136,20 @@ type JournalComplianceIssueRow = {
   resolved?: boolean | null;
   created_at: string;
   updated_at: string;
+};
+
+type IntegrityReviewRow = {
+  id: string;
+  project_id: string;
+  review_type?: string | null;
+  status?: string | null;
+  issues?: unknown;
+  summary?: Record<string, unknown> | null;
+  integrity_score?: number | null;
+  score_explanation?: string | null;
+  severity_summary?: Partial<Record<IssueSeverity, number>> | null;
+  category_summary?: Partial<Record<IntegrityCategory, number>> | null;
+  created_at: string;
 };
 
 export function mapProject(row: ProjectRow): ManuscriptProject {
@@ -319,9 +333,72 @@ function normalizeComplianceStatus(value?: string | null): ComplianceStatus {
 }
 
 function normalizeSeverity(value?: string | null): IssueSeverity {
-  if (value === "High" || value === "Medium" || value === "Low") {
+  if (value === "Critical" || value === "High" || value === "Medium" || value === "Low") {
     return value;
   }
 
   return "Low";
+}
+
+export function mapIntegrityReview(row: IntegrityReviewRow): IntegrityReviewResult {
+  const issues = Array.isArray(row.issues) ? row.issues.map(mapIntegrityIssueFromJson) : [];
+  const severitySummary = normalizeSeveritySummary(row.severity_summary ?? row.summary?.severitySummary);
+  const categorySummary = normalizeCategorySummary(row.category_summary ?? row.summary?.categorySummary);
+
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    reviewType: "MVP deterministic integrity review",
+    status: "Completed",
+    score: row.integrity_score ?? Number(row.summary?.score ?? 0),
+    scoreExplanation: row.score_explanation ?? String(row.summary?.scoreExplanation ?? ""),
+    issues,
+    severitySummary,
+    categorySummary,
+    createdAt: row.created_at
+  };
+}
+
+function mapIntegrityIssueFromJson(value: unknown): IntegrityIssue {
+  const row = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  return {
+    id: String(row.id ?? crypto.randomUUID()),
+    severity: normalizeSeverity(typeof row.severity === "string" ? row.severity : undefined),
+    category: normalizeIntegrityCategory(typeof row.category === "string" ? row.category : undefined),
+    issueTitle: String(row.issueTitle ?? row.issue_title ?? "Integrity issue"),
+    explanation: String(row.explanation ?? ""),
+    recommendedFix: String(row.recommendedFix ?? row.recommended_fix ?? ""),
+    relatedId: typeof row.relatedId === "string" ? row.relatedId : undefined
+  };
+}
+
+function normalizeIntegrityCategory(value?: string | null): IntegrityCategory {
+  if (value === "Evidence" || value === "Citation" || value === "Journal Compliance" || value === "Responsible AI" || value === "Manuscript Completeness" || value === "Auditability" || value === "Author Review") {
+    return value;
+  }
+
+  return "Evidence";
+}
+
+function normalizeSeveritySummary(value: unknown): Record<IssueSeverity, number> {
+  const row = value && typeof value === "object" ? value as Partial<Record<IssueSeverity, number>> : {};
+  return {
+    Critical: Number(row.Critical ?? 0),
+    High: Number(row.High ?? 0),
+    Medium: Number(row.Medium ?? 0),
+    Low: Number(row.Low ?? 0)
+  };
+}
+
+function normalizeCategorySummary(value: unknown): Record<IntegrityCategory, number> {
+  const row = value && typeof value === "object" ? value as Partial<Record<IntegrityCategory, number>> : {};
+  return {
+    Evidence: Number(row.Evidence ?? 0),
+    Citation: Number(row.Citation ?? 0),
+    "Journal Compliance": Number(row["Journal Compliance"] ?? 0),
+    "Responsible AI": Number(row["Responsible AI"] ?? 0),
+    "Manuscript Completeness": Number(row["Manuscript Completeness"] ?? 0),
+    Auditability: Number(row.Auditability ?? 0),
+    "Author Review": Number(row["Author Review"] ?? 0)
+  };
 }
