@@ -81,6 +81,7 @@ supabase/migrations/0013_claim_risk_scores.sql
 supabase/migrations/0014_methods_reproducibility_reviews.sql
 supabase/migrations/0015_data_validation_reviews.sql
 supabase/migrations/0016_contradiction_reviews.sql
+supabase/migrations/0017_rejection_risk_maps.sql
 ```
 
 The schema is RLS-ready. User-owned tables include `user_id` fields and policies that scope access to `auth.uid()`.
@@ -111,6 +112,7 @@ RLS assumptions:
 - `methods_reproducibility_reviews.user_id = auth.uid()`
 - `data_validation_reviews.user_id = auth.uid()`
 - `contradiction_reviews.user_id = auth.uid()`
+- `rejection_risk_maps.user_id = auth.uid()`
 - project route handlers and server actions always use the authenticated user from the Supabase session
 
 ## Source Library And RAG Foundation
@@ -323,6 +325,19 @@ Phase 18 adds deterministic contradiction-risk guidance:
 
 The Contradictory Evidence Finder provides deterministic contradiction-risk guidance only. It does not perform semantic contradiction detection, invent opposing evidence, generate new claims, or replace expert literature review or peer review.
 
+## Journal Rejection Risk Map
+
+Phase 19 adds deterministic pre-submission rejection-risk mapping:
+
+- Rejection Risk workspace tab with a risk score, score explanation, severity/status summaries, category/status/severity filters, issue cards grouped by category, module labels, and recommended author actions
+- checks journal scope signals, weak novelty framing, missing required sections and declarations, weak/unsupported evidence, claim-risk concentration, source traceability, reproducibility gaps, data-to-claim validation gaps, contradiction-risk findings, reviewer-risk findings, Evidence Passport completeness, Export Pack readiness, and audit trail presence
+- risk categories include journal scope mismatch, weak novelty statement, missing AI-use disclosure, weak reproducibility, contradictory evidence not addressed, incomplete Evidence Passport, and incomplete Export Pack
+- statuses: Open, Needs Review, Resolved, and Not Applicable
+- Supabase persistence through `rejection_risk_maps` when authenticated, with safe demo fallback when Supabase is not configured
+- audit event when the rejection risk map is generated or refreshed
+
+The Rejection Risk score is deterministic pre-submission guidance only. ScholaSeal does not predict acceptance, guarantee publication, invent journal rules, create reviewer comments, or generate manuscript content.
+
 ## Research Field Profiles
 
 ScholaSeal is designed for researchers across disciplines, including STEM, medicine, social sciences, humanities, business, engineering, environmental research, computer science, and earth sciences. CCUS, geoscience, and energy-transition projects remain useful examples, but the product is not limited to those domains.
@@ -357,6 +372,7 @@ src/modules/export-pack     Research Integrity Export Pack generation logic
 src/modules/claim-risk      Deterministic claim-level risk scoring
 src/modules/data-validator  Deterministic data-to-claim validation
 src/modules/contradictions  Deterministic contradiction-risk guidance
+src/modules/rejection-risk  Deterministic pre-submission rejection-risk map
 src/modules/reproducibility Deterministic methods reproducibility checks
 src/modules/passport        Evidence Passport generation logic
 src/modules/reviewer-risk   Deterministic reviewer-risk rule evaluation
@@ -374,7 +390,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Dashboard with Supabase-backed project loading and demo fallback
 - Validated new project form with research field profile selection and authenticated Supabase persistence
 - Journal profile templates for Elsevier-style, Springer Nature-style, and generic academic journals
-- Project workspace with Overview, Source Library, RAG Pipeline, Evidence Agent, AI Disclosure, Journal Compliance, Journal Checklist, Evidence Matrix, Data Validator, Contradictions, Manuscript Sections, Reproducibility, Integrity Review, Reviewer Risk, Evidence Passport, Export Pack, and Audit Log
+- Project workspace with Overview, Source Library, RAG Pipeline, Evidence Agent, AI Disclosure, Journal Compliance, Journal Checklist, Evidence Matrix, Data Validator, Contradictions, Manuscript Sections, Reproducibility, Integrity Review, Reviewer Risk, Rejection Risk, Evidence Passport, Export Pack, and Audit Log
 - Editable evidence matrix with authenticated Supabase save action and local fallback when env vars are absent
 - Editable section-based manuscript editor with authenticated Supabase save action and local fallback when env vars are absent
 - Source Library tab with manual source metadata, real text/CSV/Markdown ingestion, PDF registration boundary, and chunk viewer
@@ -391,6 +407,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Methods Reproducibility Checker with deterministic methods/detail checks and Supabase persistence
 - Data-to-Claim Validator with deterministic claim/data traceability checks and Supabase persistence
 - Contradictory Evidence Finder with deterministic weak-support, overclaiming, cautionary-language, source-diversity, and limitations-balance checks
+- Journal Rejection Risk Map with deterministic pre-submission risk scoring, module labels, and recommended author actions
 - Starter research field profiles for field-aware evidence and manuscript review setup
 - Deterministic integrity review that flags unsupported evidence, missing identifiers, weak evidence, empty sections, missing required statements, missing checklist items, and unapproved sections
 - Multi-agent TypeScript skeleton for LiteratureAgent, EvidenceAgent, DraftingAgent, IntegrityAgent, and JournalComplianceAgent
@@ -410,7 +427,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Export Packs are research integrity support documents only and must not be treated as publication or peer-review guarantees.
 - Reviewer-risk scores are deterministic guidance only and must not be treated as reviewer comments, peer-review predictions, or acceptance guarantees.
 - Claim Risk Scores are deterministic guidance only and must not be treated as scientific validity checks, peer-review predictions, or acceptance guarantees.
-- Methods reproducibility, data-to-claim validation, and contradiction-risk scores are deterministic guidance only and must not be treated as statistical review, semantic contradiction detection, expert judgement, peer-review predictions, or acceptance guarantees.
+- Methods reproducibility, data-to-claim validation, contradiction-risk, and rejection-risk scores are deterministic guidance only and must not be treated as statistical review, semantic contradiction detection, expert judgement, peer-review predictions, acceptance predictions, or publication guarantees.
 - Research field profiles are starter guidance only; they do not replace discipline-specific methods, ethics, reporting standards, or expert review.
 - Agent classes intentionally return: `Not implemented in MVP. Requires RAG/LLM integration.`
 - Journal profiles are starter templates and must be verified against each journal's current author instructions.

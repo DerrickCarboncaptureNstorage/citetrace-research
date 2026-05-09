@@ -1,4 +1,4 @@
-import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ClaimRiskCategory, ClaimRiskLevel, ClaimRiskScore, ComplianceStatus, ContradictionReviewResult, ContradictionRiskItem, ContradictionStatus, DataValidationItem, DataValidationResult, DataValidationStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidencePassportStatus, IntegrityCategory, IntegrityIssue, IntegrityReviewResult, IssueSeverity, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ManuscriptSection, ProjectStatus, RagRun, RagRunStatus, ReproducibilityCategory, ReproducibilityChecklistItem, ReproducibilityIssue, ReproducibilityReviewResult, ReproducibilityStatus, RetrievalSource, ReviewerRiskCategory, ReviewerRiskItem, ReviewerRiskSimulationResult, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ClaimRiskCategory, ClaimRiskLevel, ClaimRiskScore, ComplianceStatus, ContradictionReviewResult, ContradictionRiskItem, ContradictionStatus, DataValidationItem, DataValidationResult, DataValidationStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidencePassportStatus, IntegrityCategory, IntegrityIssue, IntegrityReviewResult, IssueSeverity, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ManuscriptSection, ProjectStatus, RagRun, RagRunStatus, RejectionRiskCategory, RejectionRiskItem, RejectionRiskMapResult, RejectionRiskStatus, RejectionRiskWorkspaceModule, ReproducibilityCategory, ReproducibilityChecklistItem, ReproducibilityIssue, ReproducibilityReviewResult, ReproducibilityStatus, RetrievalSource, ReviewerRiskCategory, ReviewerRiskItem, ReviewerRiskSimulationResult, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 
 type ProjectRow = {
   id: string;
@@ -247,6 +247,21 @@ type ContradictionReviewRow = {
   status_summary?: Partial<Record<ContradictionStatus, number>> | null;
   severity_summary?: Partial<Record<IssueSeverity, number>> | null;
   review?: Partial<ContradictionReviewResult> | null;
+  created_at: string;
+};
+
+type RejectionRiskMapRow = {
+  id: string;
+  user_id?: string | null;
+  project_id: string;
+  review_type?: string | null;
+  rejection_risk_score?: number | null;
+  score_explanation?: string | null;
+  items?: unknown;
+  severity_summary?: Partial<Record<IssueSeverity, number>> | null;
+  category_summary?: Partial<Record<RejectionRiskCategory, number>> | null;
+  status_summary?: Partial<Record<RejectionRiskStatus, number>> | null;
+  review?: Partial<RejectionRiskMapResult> | null;
   created_at: string;
 };
 
@@ -646,6 +661,25 @@ export function mapContradictionReview(row: ContradictionReviewRow): Contradicti
   };
 }
 
+export function mapRejectionRiskMap(row: RejectionRiskMapRow): RejectionRiskMapResult {
+  const review = row.review ?? {};
+  const items = Array.isArray(row.items) ? row.items.map(mapRejectionRiskItemFromJson) : review.items ?? [];
+
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    userId: row.user_id ?? undefined,
+    reviewType: "MVP deterministic journal rejection risk map",
+    score: row.rejection_risk_score ?? Number(review.score ?? 0),
+    scoreExplanation: row.score_explanation ?? String(review.scoreExplanation ?? ""),
+    items,
+    severitySummary: normalizeSeveritySummary(row.severity_summary ?? review.severitySummary),
+    categorySummary: normalizeRejectionRiskCategorySummary(row.category_summary ?? review.categorySummary),
+    statusSummary: normalizeRejectionRiskStatusSummary(row.status_summary ?? review.statusSummary),
+    createdAt: row.created_at
+  };
+}
+
 function normalizeAiDisclosureStatus(value?: string | null): AiDisclosureStatus {
   if (value === "Not Started" || value === "Drafted" || value === "Needs Review" || value === "Approved") {
     return value;
@@ -688,6 +722,115 @@ function normalizeContradictionStatusSummary(value: unknown): Record<Contradicti
     "Potential Contradiction": Number(row["Potential Contradiction"] ?? 0),
     "Weak Support": Number(row["Weak Support"] ?? 0),
     "Not Assessable": Number(row["Not Assessable"] ?? 0)
+  };
+}
+
+function mapRejectionRiskItemFromJson(value: unknown): RejectionRiskItem {
+  const row = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  return {
+    id: String(row.id ?? crypto.randomUUID()),
+    projectId: String(row.projectId ?? row.project_id ?? ""),
+    riskTitle: String(row.riskTitle ?? row.risk_title ?? ""),
+    riskCategory: normalizeRejectionRiskCategory(typeof row.riskCategory === "string" ? row.riskCategory : typeof row.risk_category === "string" ? row.risk_category : undefined),
+    severity: normalizeSeverity(typeof row.severity === "string" ? row.severity : undefined),
+    explanation: String(row.explanation ?? ""),
+    evidenceBasis: String(row.evidenceBasis ?? row.evidence_basis ?? ""),
+    recommendedAuthorAction: String(row.recommendedAuthorAction ?? row.recommended_author_action ?? ""),
+    relatedWorkspaceModule: normalizeRejectionRiskWorkspaceModule(typeof row.relatedWorkspaceModule === "string" ? row.relatedWorkspaceModule : typeof row.related_workspace_module === "string" ? row.related_workspace_module : undefined),
+    status: normalizeRejectionRiskStatus(typeof row.status === "string" ? row.status : undefined),
+    createdAt: String(row.createdAt ?? row.created_at ?? new Date().toISOString())
+  };
+}
+
+function normalizeRejectionRiskStatus(value?: string | null): RejectionRiskStatus {
+  if (value === "Open" || value === "Needs Review" || value === "Resolved" || value === "Not Applicable") {
+    return value;
+  }
+
+  return "Needs Review";
+}
+
+function normalizeRejectionRiskCategory(value?: string | null): RejectionRiskCategory {
+  if (
+    value === "Journal scope mismatch"
+    || value === "Weak novelty statement"
+    || value === "Missing required sections"
+    || value === "Missing AI-use disclosure"
+    || value === "Missing data availability statement"
+    || value === "Missing declaration of competing interests"
+    || value === "Missing funding statement"
+    || value === "Missing ethics statement where applicable"
+    || value === "Weak or unsupported evidence"
+    || value === "High claim-risk concentration"
+    || value === "Poor source traceability"
+    || value === "Weak reproducibility"
+    || value === "Data-to-claim validation gaps"
+    || value === "Contradictory evidence not addressed"
+    || value === "Reviewer risk unresolved"
+    || value === "Incomplete Evidence Passport"
+    || value === "Incomplete Export Pack"
+  ) {
+    return value;
+  }
+
+  return "Journal scope mismatch";
+}
+
+function normalizeRejectionRiskWorkspaceModule(value?: string | null): RejectionRiskWorkspaceModule {
+  if (
+    value === "Project Overview"
+    || value === "Journal Compliance"
+    || value === "Journal Checklist"
+    || value === "AI Disclosure"
+    || value === "Manuscript Sections"
+    || value === "Evidence Matrix"
+    || value === "Source Library"
+    || value === "Claim Risk Score"
+    || value === "Reproducibility"
+    || value === "Data Validator"
+    || value === "Contradictions"
+    || value === "Integrity Review"
+    || value === "Reviewer Risk"
+    || value === "Evidence Passport"
+    || value === "Export Pack"
+    || value === "Audit Log"
+  ) {
+    return value;
+  }
+
+  return "Project Overview";
+}
+
+function normalizeRejectionRiskCategorySummary(value: unknown): Record<RejectionRiskCategory, number> {
+  const row = value && typeof value === "object" ? value as Partial<Record<RejectionRiskCategory, number>> : {};
+  return {
+    "Journal scope mismatch": Number(row["Journal scope mismatch"] ?? 0),
+    "Weak novelty statement": Number(row["Weak novelty statement"] ?? 0),
+    "Missing required sections": Number(row["Missing required sections"] ?? 0),
+    "Missing AI-use disclosure": Number(row["Missing AI-use disclosure"] ?? 0),
+    "Missing data availability statement": Number(row["Missing data availability statement"] ?? 0),
+    "Missing declaration of competing interests": Number(row["Missing declaration of competing interests"] ?? 0),
+    "Missing funding statement": Number(row["Missing funding statement"] ?? 0),
+    "Missing ethics statement where applicable": Number(row["Missing ethics statement where applicable"] ?? 0),
+    "Weak or unsupported evidence": Number(row["Weak or unsupported evidence"] ?? 0),
+    "High claim-risk concentration": Number(row["High claim-risk concentration"] ?? 0),
+    "Poor source traceability": Number(row["Poor source traceability"] ?? 0),
+    "Weak reproducibility": Number(row["Weak reproducibility"] ?? 0),
+    "Data-to-claim validation gaps": Number(row["Data-to-claim validation gaps"] ?? 0),
+    "Contradictory evidence not addressed": Number(row["Contradictory evidence not addressed"] ?? 0),
+    "Reviewer risk unresolved": Number(row["Reviewer risk unresolved"] ?? 0),
+    "Incomplete Evidence Passport": Number(row["Incomplete Evidence Passport"] ?? 0),
+    "Incomplete Export Pack": Number(row["Incomplete Export Pack"] ?? 0)
+  };
+}
+
+function normalizeRejectionRiskStatusSummary(value: unknown): Record<RejectionRiskStatus, number> {
+  const row = value && typeof value === "object" ? value as Partial<Record<RejectionRiskStatus, number>> : {};
+  return {
+    Open: Number(row.Open ?? 0),
+    "Needs Review": Number(row["Needs Review"] ?? 0),
+    Resolved: Number(row.Resolved ?? 0),
+    "Not Applicable": Number(row["Not Applicable"] ?? 0)
   };
 }
 

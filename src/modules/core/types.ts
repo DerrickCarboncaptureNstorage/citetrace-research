@@ -19,6 +19,42 @@ export type AiDisclosureStatus = "Not Started" | "Drafted" | "Needs Review" | "A
 export type ReproducibilityStatus = "Complete" | "Needs Review" | "Missing Critical Detail" | "Not Applicable";
 export type DataValidationStatus = "Supported" | "Needs Review" | "Unsupported" | "Not Assessable" | "Contradiction Risk";
 export type ContradictionStatus = "No Issue Detected" | "Needs Balance" | "Potential Contradiction" | "Weak Support" | "Not Assessable";
+export type RejectionRiskStatus = "Open" | "Needs Review" | "Resolved" | "Not Applicable";
+export type RejectionRiskCategory =
+  | "Journal scope mismatch"
+  | "Weak novelty statement"
+  | "Missing required sections"
+  | "Missing AI-use disclosure"
+  | "Missing data availability statement"
+  | "Missing declaration of competing interests"
+  | "Missing funding statement"
+  | "Missing ethics statement where applicable"
+  | "Weak or unsupported evidence"
+  | "High claim-risk concentration"
+  | "Poor source traceability"
+  | "Weak reproducibility"
+  | "Data-to-claim validation gaps"
+  | "Contradictory evidence not addressed"
+  | "Reviewer risk unresolved"
+  | "Incomplete Evidence Passport"
+  | "Incomplete Export Pack";
+export type RejectionRiskWorkspaceModule =
+  | "Project Overview"
+  | "Journal Compliance"
+  | "Journal Checklist"
+  | "AI Disclosure"
+  | "Manuscript Sections"
+  | "Evidence Matrix"
+  | "Source Library"
+  | "Claim Risk Score"
+  | "Reproducibility"
+  | "Data Validator"
+  | "Contradictions"
+  | "Integrity Review"
+  | "Reviewer Risk"
+  | "Evidence Passport"
+  | "Export Pack"
+  | "Audit Log";
 export type ReproducibilityCategory =
   | "Methods"
   | "Data Sources"
@@ -419,6 +455,34 @@ export type ContradictionReviewResult = {
   items: ContradictionRiskItem[];
   statusSummary: Record<ContradictionStatus, number>;
   severitySummary: Record<IssueSeverity, number>;
+  createdAt: string;
+};
+
+export type RejectionRiskItem = {
+  id: string;
+  projectId: string;
+  riskTitle: string;
+  riskCategory: RejectionRiskCategory;
+  severity: IssueSeverity;
+  explanation: string;
+  evidenceBasis: string;
+  recommendedAuthorAction: string;
+  relatedWorkspaceModule: RejectionRiskWorkspaceModule;
+  status: RejectionRiskStatus;
+  createdAt: string;
+};
+
+export type RejectionRiskMapResult = {
+  id: string;
+  projectId: string;
+  userId?: string;
+  reviewType: "MVP deterministic journal rejection risk map";
+  score: number;
+  scoreExplanation: string;
+  items: RejectionRiskItem[];
+  severitySummary: Record<IssueSeverity, number>;
+  categorySummary: Record<RejectionRiskCategory, number>;
+  statusSummary: Record<RejectionRiskStatus, number>;
   createdAt: string;
 };
 

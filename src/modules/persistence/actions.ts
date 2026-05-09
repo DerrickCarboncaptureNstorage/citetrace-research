@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ClaimRiskScore, ComplianceStatus, ContradictionReviewResult, DataValidationResult, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityReviewResult, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ReproducibilityReviewResult, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
+import type { AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ClaimRiskScore, ComplianceStatus, ContradictionReviewResult, DataValidationResult, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityReviewResult, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, RejectionRiskMapResult, ReproducibilityReviewResult, ResearchIntegrityExportPack, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { journalProfiles } from "@/modules/journals/profiles";
 import { getResearchFieldProfile } from "@/modules/fields/profiles";
@@ -16,10 +16,11 @@ import { scoreClaims } from "@/modules/claim-risk/claim-risk";
 import { runMethodsReproducibilityReview } from "@/modules/reproducibility/methods-reproducibility";
 import { runDataToClaimValidation } from "@/modules/data-validator/data-to-claim-validator";
 import { runContradictionReview } from "@/modules/contradictions/contradictory-evidence-finder";
+import { runJournalRejectionRiskMap } from "@/modules/rejection-risk/journal-rejection-risk";
 import { MvpChunkingService, MvpMetadataExtractionService, MvpTextExtractionService, inferSourceType } from "@/modules/rag/ingestion";
 import { MockEmbeddingProvider, getDefaultEmbeddingProvider } from "@/modules/rag/embeddings";
 import { SupabaseRetrievalService, buildContextPacket, deterministicVectorSearch, keywordFallbackSearch } from "@/modules/rag/retrieval";
-import { mapAiDisclosure, mapClaimRiskScore, mapContradictionReview, mapDataValidationResult, mapDocumentChunk, mapEvidencePassport, mapIntegrityReview, mapJournalComplianceIssue, mapJournalComplianceReview, mapProject, mapReproducibilityReview, mapReviewerRiskSimulation, mapSourceDocument } from "./mappers";
+import { mapAiDisclosure, mapClaimRiskScore, mapContradictionReview, mapDataValidationResult, mapDocumentChunk, mapEvidencePassport, mapIntegrityReview, mapJournalComplianceIssue, mapJournalComplianceReview, mapProject, mapRejectionRiskMap, mapReproducibilityReview, mapReviewerRiskSimulation, mapSourceDocument } from "./mappers";
 
 type PersistenceActionResult<T = unknown> = {
   ok: boolean;
@@ -132,6 +133,25 @@ type ContradictionReviewActionInput = {
   claimRiskScores: ClaimRiskScore[];
   dataValidationResult?: DataValidationResult;
   sections: ManuscriptSection[];
+};
+
+type RejectionRiskMapActionInput = {
+  project: ManuscriptProject;
+  journalProfileId: string;
+  sections: ManuscriptSection[];
+  evidenceItems: EvidenceItem[];
+  sourceDocuments: SourceDocument[];
+  aiDisclosure?: AiUseDisclosureRecord;
+  complianceReview?: JournalComplianceReview;
+  integrityReview?: IntegrityReviewResult;
+  reviewerRiskSimulation?: ReviewerRiskSimulationResult;
+  claimRiskScores: ClaimRiskScore[];
+  reproducibilityReview?: ReproducibilityReviewResult;
+  dataValidationResult?: DataValidationResult;
+  contradictionReview?: ContradictionReviewResult;
+  evidencePassport?: EvidencePassport;
+  exportPack?: ResearchIntegrityExportPack;
+  auditEvents: AuditLogEvent[];
 };
 
 async function requireSupabaseUser() {
@@ -1012,6 +1032,66 @@ export async function runContradictionReviewAction(input: ContradictionReviewAct
     mode: "supabase",
     data: mapContradictionReview(data),
     message: `Contradictory Evidence Finder generated with score ${review.score}/100.`
+  };
+}
+
+export async function runRejectionRiskMapAction(input: RejectionRiskMapActionInput): Promise<PersistenceActionResult<RejectionRiskMapResult>> {
+  const journalProfile = journalProfiles.find((item) => item.id === input.journalProfileId) ?? journalProfiles[2];
+  const researchFieldProfile = getResearchFieldProfile(input.project.researchField);
+  const review = runJournalRejectionRiskMap({
+    project: input.project,
+    journalProfile,
+    researchFieldProfile,
+    sections: input.sections,
+    evidenceItems: input.evidenceItems,
+    sourceDocuments: input.sourceDocuments,
+    aiDisclosure: input.aiDisclosure,
+    complianceReview: input.complianceReview,
+    integrityReview: input.integrityReview,
+    reviewerRiskSimulation: input.reviewerRiskSimulation,
+    claimRiskScores: input.claimRiskScores,
+    reproducibilityReview: input.reproducibilityReview,
+    dataValidationResult: input.dataValidationResult,
+    contradictionReview: input.contradictionReview,
+    evidencePassport: input.evidencePassport,
+    exportPack: input.exportPack,
+    auditEvents: input.auditEvents
+  });
+  const { supabase, userId, message } = await requireSupabaseUser();
+  if (!supabase || !userId) {
+    return { ok: true, mode: "mock", data: review, message: `Journal Rejection Risk Map generated locally. ${message}` };
+  }
+
+  const { data, error } = await supabase
+    .from("rejection_risk_maps")
+    .insert({
+      id: review.id,
+      user_id: userId,
+      project_id: input.project.id,
+      review_type: review.reviewType,
+      rejection_risk_score: review.score,
+      score_explanation: review.scoreExplanation,
+      items: review.items,
+      severity_summary: review.severitySummary,
+      category_summary: review.categorySummary,
+      status_summary: review.statusSummary,
+      review
+    })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    return { ok: false, mode: "supabase", message: `Rejection risk map save failed: ${error?.message ?? "No row returned"}` };
+  }
+
+  await appendAuditLog(input.project.id, "rejection risk map generated", `Journal Rejection Risk Map generated with score ${review.score}/100 and ${review.items.length} risk items.`, userId);
+  revalidatePath(`/projects/${input.project.id}`);
+
+  return {
+    ok: true,
+    mode: "supabase",
+    data: mapRejectionRiskMap(data),
+    message: `Journal Rejection Risk Map generated with score ${review.score}/100.`
   };
 }
 
