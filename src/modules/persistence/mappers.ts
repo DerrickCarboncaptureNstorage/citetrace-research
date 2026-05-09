@@ -1,4 +1,4 @@
-import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ClaimRiskCategory, ClaimRiskLevel, ClaimRiskScore, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidencePassportStatus, IntegrityCategory, IntegrityIssue, IntegrityReviewResult, IssueSeverity, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ManuscriptSection, ProjectStatus, RagRun, RagRunStatus, ReproducibilityCategory, ReproducibilityChecklistItem, ReproducibilityIssue, ReproducibilityReviewResult, ReproducibilityStatus, RetrievalSource, ReviewerRiskCategory, ReviewerRiskItem, ReviewerRiskSimulationResult, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ClaimRiskCategory, ClaimRiskLevel, ClaimRiskScore, ComplianceStatus, DataValidationItem, DataValidationResult, DataValidationStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidencePassportStatus, IntegrityCategory, IntegrityIssue, IntegrityReviewResult, IssueSeverity, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ManuscriptSection, ProjectStatus, RagRun, RagRunStatus, ReproducibilityCategory, ReproducibilityChecklistItem, ReproducibilityIssue, ReproducibilityReviewResult, ReproducibilityStatus, RetrievalSource, ReviewerRiskCategory, ReviewerRiskItem, ReviewerRiskSimulationResult, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 
 type ProjectRow = {
   id: string;
@@ -219,6 +219,20 @@ type ReproducibilityReviewRow = {
   severity_summary?: Partial<Record<IssueSeverity, number>> | null;
   category_summary?: Partial<Record<ReproducibilityCategory, number>> | null;
   review?: Partial<ReproducibilityReviewResult> | null;
+  created_at: string;
+};
+
+type DataValidationReviewRow = {
+  id: string;
+  user_id?: string | null;
+  project_id: string;
+  review_type?: string | null;
+  validation_score?: number | null;
+  score_explanation?: string | null;
+  items?: unknown;
+  status_summary?: Partial<Record<DataValidationStatus, number>> | null;
+  severity_summary?: Partial<Record<IssueSeverity, number>> | null;
+  review?: Partial<DataValidationResult> | null;
   created_at: string;
 };
 
@@ -582,12 +596,74 @@ export function mapReproducibilityReview(row: ReproducibilityReviewRow): Reprodu
   };
 }
 
+export function mapDataValidationResult(row: DataValidationReviewRow): DataValidationResult {
+  const review = row.review ?? {};
+  const items = Array.isArray(row.items) ? row.items.map(mapDataValidationItemFromJson) : review.items ?? [];
+
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    userId: row.user_id ?? undefined,
+    reviewType: "MVP deterministic data-to-claim validation",
+    score: row.validation_score ?? Number(review.score ?? 0),
+    scoreExplanation: row.score_explanation ?? String(review.scoreExplanation ?? ""),
+    items,
+    statusSummary: normalizeDataValidationStatusSummary(row.status_summary ?? review.statusSummary),
+    severitySummary: normalizeSeveritySummary(row.severity_summary ?? review.severitySummary),
+    createdAt: row.created_at
+  };
+}
+
 function normalizeAiDisclosureStatus(value?: string | null): AiDisclosureStatus {
   if (value === "Not Started" || value === "Drafted" || value === "Needs Review" || value === "Approved") {
     return value;
   }
 
   return "Not Started";
+}
+
+function mapDataValidationItemFromJson(value: unknown): DataValidationItem {
+  const row = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  return {
+    id: String(row.id ?? crypto.randomUUID()),
+    projectId: String(row.projectId ?? row.project_id ?? ""),
+    evidenceItemId: typeof row.evidenceItemId === "string" ? row.evidenceItemId : typeof row.evidence_item_id === "string" ? row.evidence_item_id : undefined,
+    manuscriptSection: typeof row.manuscriptSection === "string" ? row.manuscriptSection : typeof row.manuscript_section === "string" ? row.manuscript_section : undefined,
+    claimText: String(row.claimText ?? row.claim_text ?? ""),
+    linkedEvidence: mapOptionalObject(row.linkedEvidence ?? row.linked_evidence) as DataValidationItem["linkedEvidence"],
+    linkedSource: mapOptionalObject(row.linkedSource ?? row.linked_source) as DataValidationItem["linkedSource"],
+    linkedDataset: mapOptionalObject(row.linkedDataset ?? row.linked_dataset) as DataValidationItem["linkedDataset"],
+    validationStatus: normalizeDataValidationStatus(typeof row.validationStatus === "string" ? row.validationStatus : typeof row.validation_status === "string" ? row.validation_status : undefined),
+    severity: normalizeSeverity(typeof row.severity === "string" ? row.severity : undefined),
+    explanation: String(row.explanation ?? ""),
+    evidenceBasis: String(row.evidenceBasis ?? row.evidence_basis ?? ""),
+    recommendedAuthorAction: String(row.recommendedAuthorAction ?? row.recommended_author_action ?? ""),
+    authorVerificationStatus: row.authorVerificationStatus === "Author verified" || row.author_verification_status === "Author verified" ? "Author verified" : "Needs Review",
+    createdAt: String(row.createdAt ?? row.created_at ?? new Date().toISOString())
+  };
+}
+
+function mapOptionalObject(value: unknown) {
+  return value && typeof value === "object" ? value as Record<string, never> : undefined;
+}
+
+function normalizeDataValidationStatus(value?: string | null): DataValidationStatus {
+  if (value === "Supported" || value === "Needs Review" || value === "Unsupported" || value === "Not Assessable" || value === "Contradiction Risk") {
+    return value;
+  }
+
+  return "Not Assessable";
+}
+
+function normalizeDataValidationStatusSummary(value: unknown): Record<DataValidationStatus, number> {
+  const row = value && typeof value === "object" ? value as Partial<Record<DataValidationStatus, number>> : {};
+  return {
+    Supported: Number(row.Supported ?? 0),
+    "Needs Review": Number(row["Needs Review"] ?? 0),
+    Unsupported: Number(row.Unsupported ?? 0),
+    "Not Assessable": Number(row["Not Assessable"] ?? 0),
+    "Contradiction Risk": Number(row["Contradiction Risk"] ?? 0)
+  };
 }
 
 function mapReproducibilityIssueFromJson(value: unknown): ReproducibilityIssue {

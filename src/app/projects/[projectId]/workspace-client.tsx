@@ -32,7 +32,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Notice } from "@/components/ui/notice";
 import { formatDate } from "@/lib/utils";
-import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ClaimRiskLevel, ClaimRiskScore, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityCategory, IntegrityReviewResult, IssueSeverity, JournalComplianceReview, ManuscriptProject, RagPipelineStatus, ReproducibilityCategory, ReproducibilityReviewResult, ResearchIntegrityExportPack, ReviewerRiskCategory, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ClaimRiskLevel, ClaimRiskScore, ComplianceStatus, DataValidationResult, DataValidationStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityCategory, IntegrityReviewResult, IssueSeverity, JournalComplianceReview, ManuscriptProject, RagPipelineStatus, ReproducibilityCategory, ReproducibilityReviewResult, ResearchIntegrityExportPack, ReviewerRiskCategory, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 import { runEvidenceAgent, proposalToEvidenceItem, validateEvidenceProposal } from "@/modules/agents/evidence-agent";
 import { runIntegrityAgentReview } from "@/modules/integrity/integrity-checker";
 import { defaultAiDisclosureAnswers, deriveAiDisclosureStatus, generateAiUseDisclosureStatement, getAiUseLabels } from "@/modules/disclosure/ai-disclosure";
@@ -42,9 +42,9 @@ import { getResearchFieldProfile } from "@/modules/fields/profiles";
 import { buildJournalChecklist } from "@/modules/journals/checklist";
 import { journalProfiles } from "@/modules/journals/profiles";
 import type { JournalProfile } from "@/modules/core/types";
-import { appendAuditLogAction, generateEmbeddingsForProjectAction, generateEmbeddingsForSourceAction, generateEvidencePassportAction, ingestSourceFileAction, runClaimRiskScoringAction, runIntegrityReviewAction, runJournalComplianceReviewAction, runReproducibilityReviewAction, runRetrievalQueryAction, runReviewerRiskSimulationAction, saveAiDisclosureAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction, updateComplianceIssueStatusAction } from "@/modules/persistence/actions";
+import { appendAuditLogAction, generateEmbeddingsForProjectAction, generateEmbeddingsForSourceAction, generateEvidencePassportAction, ingestSourceFileAction, runClaimRiskScoringAction, runDataValidationAction, runIntegrityReviewAction, runJournalComplianceReviewAction, runReproducibilityReviewAction, runRetrievalQueryAction, runReviewerRiskSimulationAction, saveAiDisclosureAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction, updateComplianceIssueStatusAction } from "@/modules/persistence/actions";
 
-const tabs = ["Overview", "Source Library", "RAG Pipeline", "Evidence Agent", "AI Disclosure", "Journal Compliance", "Journal Checklist", "Evidence Matrix", "Manuscript Sections", "Reproducibility", "Integrity Review", "Reviewer Risk", "Evidence Passport", "Export Pack", "Audit Log"] as const;
+const tabs = ["Overview", "Source Library", "RAG Pipeline", "Evidence Agent", "AI Disclosure", "Journal Compliance", "Journal Checklist", "Evidence Matrix", "Data Validator", "Manuscript Sections", "Reproducibility", "Integrity Review", "Reviewer Risk", "Evidence Passport", "Export Pack", "Audit Log"] as const;
 type Tab = (typeof tabs)[number];
 
 const tabIcons: Record<Tab, React.ComponentType<{ className?: string }>> = {
@@ -56,6 +56,7 @@ const tabIcons: Record<Tab, React.ComponentType<{ className?: string }>> = {
   "Journal Compliance": ClipboardCheck,
   "Journal Checklist": ListChecks,
   "Evidence Matrix": TableProperties,
+  "Data Validator": Database,
   "Manuscript Sections": FileText,
   Reproducibility: ClipboardCheck,
   "Integrity Review": ShieldCheck,
@@ -82,6 +83,7 @@ export function WorkspaceClient({
   initialEvidencePassport,
   initialClaimRiskScores,
   initialReproducibilityReview,
+  initialDataValidationResult,
   initialRagPipelineStatus,
   persistenceMode,
   persistenceNotice
@@ -100,6 +102,7 @@ export function WorkspaceClient({
   initialEvidencePassport?: EvidencePassport;
   initialClaimRiskScores: ClaimRiskScore[];
   initialReproducibilityReview?: ReproducibilityReviewResult;
+  initialDataValidationResult?: DataValidationResult;
   initialRagPipelineStatus: RagPipelineStatus;
   persistenceMode: PersistenceMode;
   persistenceNotice?: string;
@@ -120,6 +123,7 @@ export function WorkspaceClient({
   const [evidencePassport, setEvidencePassport] = useState<EvidencePassport | undefined>(initialEvidencePassport);
   const [claimRiskScores, setClaimRiskScores] = useState<ClaimRiskScore[]>(initialClaimRiskScores);
   const [reproducibilityReview, setReproducibilityReview] = useState<ReproducibilityReviewResult | undefined>(initialReproducibilityReview);
+  const [dataValidationResult, setDataValidationResult] = useState<DataValidationResult | undefined>(initialDataValidationResult);
   const [reviewerRiskSimulation, setReviewerRiskSimulation] = useState<ReviewerRiskSimulationResult | undefined>(initialReviewerRiskSimulation);
   const [exportPack, setExportPack] = useState<ResearchIntegrityExportPack | undefined>();
   const [integrityReview, setIntegrityReview] = useState<IntegrityReviewResult>(() => initialIntegrityReview ?? runIntegrityAgentReview({
@@ -429,6 +433,26 @@ export function WorkspaceClient({
     });
   };
 
+  const runDataValidation = () => {
+    startTransition(async () => {
+      const result = await runDataValidationAction({
+        projectId: project.id,
+        sourceDocuments,
+        evidenceItems,
+        sections,
+        evidencePassport,
+        claimRiskScores,
+        reproducibilityReview,
+        auditEvents
+      });
+      setStatusMessage(result.message);
+      if (result.data) {
+        setDataValidationResult(result.data);
+        addAudit("data validation generated", `Data-to-Claim Validator generated with score ${result.data.score}/100 and ${result.data.items.length} validation items.`, false);
+      }
+    });
+  };
+
   const previewExportPack = () => {
     const pack = generateResearchIntegrityExportPack({
       project,
@@ -512,6 +536,7 @@ export function WorkspaceClient({
         {activeTab === "Journal Compliance" ? <JournalCompliancePanel profileId={complianceProfileId} review={complianceReview} aiDisclosure={aiDisclosure} isPending={isPending} onProfileChange={changeComplianceProfile} onRun={runComplianceReview} onUpdateIssue={updateComplianceIssue} /> : null}
         {activeTab === "Journal Checklist" ? <JournalChecklist items={checklistItems} /> : null}
         {activeTab === "Evidence Matrix" ? <EvidenceMatrix items={evidenceItems} claimRiskScores={claimRiskScores} setItems={setEvidenceItems} onAudit={addAudit} onSave={saveEvidence} onScoreClaims={runClaimRiskScoring} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
+        {activeTab === "Data Validator" ? <DataValidatorPanel result={dataValidationResult} onRun={runDataValidation} isPending={isPending} /> : null}
         {activeTab === "Manuscript Sections" ? <SectionEditor sections={sections} setSections={setSections} onAudit={addAudit} onSave={saveSections} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
         {activeTab === "Reproducibility" ? <ReproducibilityPanel review={reproducibilityReview} fieldProfile={getResearchFieldProfile(project.researchField)} onRun={runReproducibilityReview} isPending={isPending} /> : null}
         {activeTab === "Integrity Review" ? <IntegrityReview review={integrityReview} onRun={runIntegrityReview} isPending={isPending} /> : null}
@@ -1784,6 +1809,194 @@ function EvidenceMatrix({
   );
 }
 
+function DataValidatorPanel({ result, onRun, isPending }: { result?: DataValidationResult; onRun: () => void; isPending: boolean }) {
+  const [severityFilter, setSeverityFilter] = useState<IssueSeverity | "All">("All");
+  const [statusFilter, setStatusFilter] = useState<DataValidationStatus | "All">("All");
+  const items = result?.items.filter((item) => (
+    (severityFilter === "All" || item.severity === severityFilter)
+    && (statusFilter === "All" || item.validationStatus === statusFilter)
+  )) ?? [];
+  const actionItems = result?.items.filter((item) => item.validationStatus !== "Supported") ?? [];
+  const groupedSeverities: IssueSeverity[] = ["Critical", "High", "Medium", "Low"];
+
+  return (
+    <div className="grid gap-5">
+      <Notice title="Deterministic guidance only" tone="warning">
+        This validator provides deterministic guidance only. It does not replace statistical review, expert judgement, or peer review.
+      </Notice>
+
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h2 className="flex items-center gap-2 text-xl font-semibold"><Database className="h-5 w-5 text-mineral" /> Data-to-Claim Validator</h2>
+              <p className="mt-1 text-sm text-slate-600">Checks whether evidence claims and results/discussion statements are linked to existing data, source metadata, excerpts, author verification, and availability statements.</p>
+            </div>
+            <Button type="button" onClick={onRun} disabled={isPending} className="w-full sm:w-auto">
+              <Database className="h-4 w-4" />
+              {isPending ? "Validating..." : "Run data validation"}
+            </Button>
+          </div>
+        </CardHeader>
+        <CardBody>
+          {result ? (
+            <div className="grid gap-4 lg:grid-cols-[220px_1fr]">
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-5 text-center">
+                <p className="text-sm font-medium text-slate-500">Validation score</p>
+                <p className={`mt-3 text-5xl font-semibold ${result.score < 50 ? "text-red-700" : result.score < 80 ? "text-amber-700" : "text-emerald-700"}`}>{result.score}</p>
+                <p className="mt-1 text-sm text-slate-500">out of 100</p>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-white p-5">
+                <h3 className="font-semibold text-ink">Score explanation</h3>
+                <p className="mt-2 text-sm leading-6 text-slate-600">{result.scoreExplanation}</p>
+                <p className="mt-3 text-xs text-slate-500">Last run {formatDate(result.createdAt)}</p>
+              </div>
+            </div>
+          ) : (
+            <EmptyState title="No data validation yet" description="Run the validator after adding source metadata, dataset-like sources, evidence rows, sections, claim risk scores, reproducibility review, and Evidence Passport data." />
+          )}
+
+          <div className="mt-5 grid gap-3 sm:grid-cols-4">
+            <SeverityMetric label="Critical" value={result?.severitySummary.Critical ?? 0} tone="danger" />
+            <SeverityMetric label="High" value={result?.severitySummary.High ?? 0} tone="danger" />
+            <SeverityMetric label="Medium" value={result?.severitySummary.Medium ?? 0} tone="warn" />
+            <SeverityMetric label="Low" value={result?.severitySummary.Low ?? 0} tone="neutral" />
+          </div>
+          <div className="mt-4 grid gap-3 sm:grid-cols-5">
+            {(["Supported", "Needs Review", "Unsupported", "Not Assessable", "Contradiction Risk"] as DataValidationStatus[]).map((status) => (
+              <div key={status} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-slate-600">{status}</span>
+                  <Badge tone={dataStatusTone(status)}>{result?.statusSummary[status] ?? 0}</Badge>
+                </div>
+              </div>
+            ))}
+          </div>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Validation filters</h2>
+        </CardHeader>
+        <CardBody>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Severity">
+              <select className={inputClass} value={severityFilter} onChange={(event) => setSeverityFilter(event.target.value as IssueSeverity | "All")}>
+                {["All", "Critical", "High", "Medium", "Low"].map((value) => <option key={value}>{value}</option>)}
+              </select>
+            </Field>
+            <Field label="Validation status">
+              <select className={inputClass} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as DataValidationStatus | "All")}>
+                {["All", "Supported", "Needs Review", "Unsupported", "Not Assessable", "Contradiction Risk"].map((value) => <option key={value}>{value}</option>)}
+              </select>
+            </Field>
+          </div>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Issue cards by severity</h2>
+          <p className="mt-1 text-sm text-slate-600">Each item is based only on existing evidence rows, dataset-like source metadata, manuscript text, claim risk scores, reproducibility review, passport, and audit events.</p>
+        </CardHeader>
+        <CardBody>
+          {items.length === 0 ? (
+            <EmptyState title="No matching validation items" description={result ? "Adjust filters or rerun validation after project updates." : "Run validation to generate deterministic data-to-claim items."} />
+          ) : (
+            <div className="grid gap-5">
+              {groupedSeverities.map((severity) => {
+                const severityItems = items.filter((item) => item.severity === severity);
+                if (severityItems.length === 0) return null;
+                return (
+                  <div key={severity} className="grid gap-3">
+                    <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-500">{severity}</h3>
+                    {severityItems.map((item) => (
+                      <div key={item.id} className="rounded-md border border-slate-200 p-4">
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                          <div>
+                            <h4 className="font-semibold text-ink">{item.claimText}</h4>
+                            <p className="mt-1 text-sm leading-6 text-slate-600">{item.explanation}</p>
+                          </div>
+                          <div className="flex flex-wrap gap-2 sm:justify-end">
+                            <Badge tone={dataStatusTone(item.validationStatus)}>{item.validationStatus}</Badge>
+                            <Badge tone={item.severity === "Critical" || item.severity === "High" ? "danger" : item.severity === "Medium" ? "warn" : "neutral"}>{item.severity}</Badge>
+                            <Badge tone={item.authorVerificationStatus === "Author verified" ? "good" : "warn"}>{item.authorVerificationStatus}</Badge>
+                          </div>
+                        </div>
+                        <div className="mt-3 grid gap-2 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
+                          <div><strong className="text-ink">Evidence basis:</strong> {item.evidenceBasis}</div>
+                          <div><strong className="text-ink">Recommended action:</strong> {item.recommendedAuthorAction}</div>
+                          {item.linkedDataset ? <div><strong className="text-ink">Linked dataset:</strong> {item.linkedDataset.title}</div> : null}
+                          {item.linkedEvidence ? <div><strong className="text-ink">Linked evidence:</strong> {item.linkedEvidence.sourceTitle || item.linkedEvidence.id}</div> : null}
+                          {item.manuscriptSection ? <div><strong className="text-ink">Section:</strong> {item.manuscriptSection}</div> : null}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Claim-to-data traceability table</h2>
+        </CardHeader>
+        <CardBody>
+          {result && result.items.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="min-w-full text-left text-sm">
+                <thead className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="py-2 pr-4">Claim</th>
+                    <th className="py-2 pr-4">Evidence</th>
+                    <th className="py-2 pr-4">Dataset/source</th>
+                    <th className="py-2 pr-4">Status</th>
+                    <th className="py-2 pr-4">Author review</th>
+                    <th className="py-2">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {result.items.map((item) => (
+                    <tr key={item.id} className="border-b border-slate-100 align-top">
+                      <td className="max-w-sm py-3 pr-4 font-medium text-ink">{item.claimText}</td>
+                      <td className="py-3 pr-4 text-slate-600">{item.linkedEvidence?.sourceTitle || item.linkedEvidence?.id || "No linked evidence"}</td>
+                      <td className="py-3 pr-4 text-slate-600">{item.linkedDataset?.title || item.linkedSource?.title || "No linked dataset/source"}</td>
+                      <td className="py-3 pr-4"><Badge tone={dataStatusTone(item.validationStatus)}>{item.validationStatus}</Badge></td>
+                      <td className="py-3 pr-4"><Badge tone={item.authorVerificationStatus === "Author verified" ? "good" : "warn"}>{item.authorVerificationStatus}</Badge></td>
+                      <td className="py-3 text-slate-600">{item.recommendedAuthorAction}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <EmptyState title="No traceability rows yet" description="Run data validation to inspect claim-to-data support and unlinked dataset-like sources." />
+          )}
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Recommended author action list</h2>
+        </CardHeader>
+        <CardBody>
+          {actionItems.length > 0 ? (
+            <ol className="grid list-decimal gap-2 pl-5 text-sm leading-6 text-slate-700">
+              {actionItems.slice(0, 12).map((item) => <li key={`data-action-${item.id}`}>{item.recommendedAuthorAction}</li>)}
+            </ol>
+          ) : (
+            <EmptyState title="No data-validation actions yet" description={result ? "No unresolved validation items were found by deterministic rules." : "Run validation to generate recommended actions."} />
+          )}
+        </CardBody>
+      </Card>
+    </div>
+  );
+}
+
 function SectionEditor({
   sections,
   setSections,
@@ -2536,6 +2749,13 @@ function reproStatusTone(status: ReproducibilityReviewResult["status"]): "good" 
   if (status === "Complete") return "good";
   if (status === "Missing Critical Detail") return "danger";
   if (status === "Needs Review") return "warn";
+  return "neutral";
+}
+
+function dataStatusTone(status: DataValidationStatus): "good" | "warn" | "danger" | "neutral" | "info" {
+  if (status === "Supported") return "good";
+  if (status === "Needs Review" || status === "Not Assessable") return "warn";
+  if (status === "Unsupported" || status === "Contradiction Risk") return "danger";
   return "neutral";
 }
 

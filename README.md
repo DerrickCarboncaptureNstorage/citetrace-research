@@ -78,6 +78,8 @@ supabase/migrations/0010_evidence_passports.sql
 supabase/migrations/0011_ai_use_disclosures.sql
 supabase/migrations/0012_reviewer_risk_simulations.sql
 supabase/migrations/0013_claim_risk_scores.sql
+supabase/migrations/0014_methods_reproducibility_reviews.sql
+supabase/migrations/0015_data_validation_reviews.sql
 ```
 
 The schema is RLS-ready. User-owned tables include `user_id` fields and policies that scope access to `auth.uid()`.
@@ -105,6 +107,8 @@ RLS assumptions:
 - `ai_use_disclosures.user_id = auth.uid()`
 - `reviewer_risk_simulations.user_id = auth.uid()`
 - `claim_risk_scores.user_id = auth.uid()`
+- `methods_reproducibility_reviews.user_id = auth.uid()`
+- `data_validation_reviews.user_id = auth.uid()`
 - project route handlers and server actions always use the authenticated user from the Supabase session
 
 ## Source Library And RAG Foundation
@@ -279,6 +283,31 @@ Phase 15 adds deterministic claim-level risk scoring across the Evidence Matrix 
 
 Claim Risk Score is deterministic guidance, not peer-review prediction. It does not generate manuscript claims, invent citations, evaluate scientific truth, or replace author verification.
 
+## Methods Reproducibility Checker
+
+Phase 16 adds deterministic methods reproducibility guidance:
+
+- Reproducibility workspace tab with score summary, missing-details checklist, field-profile-specific checks, filters, issue cards, and recommended author actions
+- checks methods presence, study design, data sources, sample/dataset size, software/tools, parameters/settings, models/assumptions, experimental protocol, statistical methods, code/data availability, limitations, and ethics/approval signals where applicable
+- uses existing manuscript sections, source library, evidence matrix, research field profiles, journal profile, Evidence Passport, integrity review, and audit events only
+- Supabase persistence through `methods_reproducibility_reviews` when authenticated, with safe demo fallback when Supabase is not configured
+- audit event when reproducibility review is generated or refreshed
+
+The reproducibility score is deterministic guidance only. It is not a peer-review prediction, publication guarantee, or substitute for expert methods/statistical review.
+
+## Data-To-Claim Validator
+
+Phase 17 adds deterministic data-to-claim validation:
+
+- Data Validator workspace tab with validation score, severity grouped issue cards, claim-to-data traceability table, filters, and recommended author actions
+- checks whether claims have linked evidence, source excerpts, dataset-like sources, author verification, and data availability support
+- flags strong or measurable claim language without linked data support, unlinked CSV/dataset sources, and result/discussion statements without evidence matrix support
+- validation statuses: Supported, Needs Review, Unsupported, Not Assessable, and Contradiction Risk
+- Supabase persistence through `data_validation_reviews` when authenticated, with safe demo fallback when Supabase is not configured
+- audit event when data validation is generated or refreshed
+
+The Data-to-Claim Validator does not perform advanced statistical inference, generate scientific conclusions, invent datasets, or replace statistical review, expert judgement, or peer review.
+
 ## Research Field Profiles
 
 ScholaSeal is designed for researchers across disciplines, including STEM, medicine, social sciences, humanities, business, engineering, environmental research, computer science, and earth sciences. CCUS, geoscience, and energy-transition projects remain useful examples, but the product is not limited to those domains.
@@ -311,6 +340,8 @@ src/modules/fields          Research field profile data
 src/modules/disclosure      AI-use disclosure questionnaire and statement generation
 src/modules/export-pack     Research Integrity Export Pack generation logic
 src/modules/claim-risk      Deterministic claim-level risk scoring
+src/modules/data-validator  Deterministic data-to-claim validation
+src/modules/reproducibility Deterministic methods reproducibility checks
 src/modules/passport        Evidence Passport generation logic
 src/modules/reviewer-risk   Deterministic reviewer-risk rule evaluation
 src/modules/persistence     Typed Supabase repositories, mappers, and server actions
@@ -327,7 +358,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Dashboard with Supabase-backed project loading and demo fallback
 - Validated new project form with research field profile selection and authenticated Supabase persistence
 - Journal profile templates for Elsevier-style, Springer Nature-style, and generic academic journals
-- Project workspace with Overview, Source Library, RAG Pipeline, Evidence Agent, AI Disclosure, Journal Compliance, Journal Checklist, Evidence Matrix, Manuscript Sections, Integrity Review, Reviewer Risk, Evidence Passport, Export Pack, and Audit Log
+- Project workspace with Overview, Source Library, RAG Pipeline, Evidence Agent, AI Disclosure, Journal Compliance, Journal Checklist, Evidence Matrix, Data Validator, Manuscript Sections, Reproducibility, Integrity Review, Reviewer Risk, Evidence Passport, Export Pack, and Audit Log
 - Editable evidence matrix with authenticated Supabase save action and local fallback when env vars are absent
 - Editable section-based manuscript editor with authenticated Supabase save action and local fallback when env vars are absent
 - Source Library tab with manual source metadata, real text/CSV/Markdown ingestion, PDF registration boundary, and chunk viewer
@@ -341,6 +372,8 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Research Integrity Export Pack with print-ready HTML, browser print/save-as-PDF support, clipboard summary, and deterministic unresolved risk summary
 - Reviewer Risk Simulation with deterministic reviewer-readiness score, filters, risk observations, and Supabase persistence
 - Claim Risk Score with deterministic evidence-row risk badges, filters, explanations, Evidence Passport summary, and Supabase persistence
+- Methods Reproducibility Checker with deterministic methods/detail checks and Supabase persistence
+- Data-to-Claim Validator with deterministic claim/data traceability checks and Supabase persistence
 - Starter research field profiles for field-aware evidence and manuscript review setup
 - Deterministic integrity review that flags unsupported evidence, missing identifiers, weak evidence, empty sections, missing required statements, missing checklist items, and unapproved sections
 - Multi-agent TypeScript skeleton for LiteratureAgent, EvidenceAgent, DraftingAgent, IntegrityAgent, and JournalComplianceAgent
@@ -360,6 +393,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Export Packs are research integrity support documents only and must not be treated as publication or peer-review guarantees.
 - Reviewer-risk scores are deterministic guidance only and must not be treated as reviewer comments, peer-review predictions, or acceptance guarantees.
 - Claim Risk Scores are deterministic guidance only and must not be treated as scientific validity checks, peer-review predictions, or acceptance guarantees.
+- Methods reproducibility and data-to-claim validation scores are deterministic guidance only and must not be treated as statistical review, expert judgement, peer-review predictions, or acceptance guarantees.
 - Research field profiles are starter guidance only; they do not replace discipline-specific methods, ethics, reporting standards, or expert review.
 - Agent classes intentionally return: `Not implemented in MVP. Requires RAG/LLM integration.`
 - Journal profiles are starter templates and must be verified against each journal's current author instructions.

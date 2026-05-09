@@ -17,6 +17,7 @@ export type EvidencePassportStatus = "Complete" | "Needs Review" | "High Risk" |
 export type EvidencePassportAudience = "Supervisor review" | "Co-author review" | "Journal preparation" | "Research integrity audit";
 export type AiDisclosureStatus = "Not Started" | "Drafted" | "Needs Review" | "Approved";
 export type ReproducibilityStatus = "Complete" | "Needs Review" | "Missing Critical Detail" | "Not Applicable";
+export type DataValidationStatus = "Supported" | "Needs Review" | "Unsupported" | "Not Assessable" | "Contradiction Risk";
 export type ReproducibilityCategory =
   | "Methods"
   | "Data Sources"
@@ -342,6 +343,49 @@ export type ReproducibilityReviewResult = {
   fieldProfileChecks: ReproducibilityChecklistItem[];
   severitySummary: Record<IssueSeverity, number>;
   categorySummary: Record<ReproducibilityCategory, number>;
+  createdAt: string;
+};
+
+export type DataValidationItem = {
+  id: string;
+  projectId: string;
+  evidenceItemId?: string;
+  manuscriptSection?: string;
+  claimText: string;
+  linkedEvidence?: {
+    id: string;
+    sourceTitle: string;
+    evidenceStrength: EvidenceStrength;
+  };
+  linkedSource?: {
+    id?: string;
+    title: string;
+    sourceType?: SourceType;
+  };
+  linkedDataset?: {
+    id: string;
+    title: string;
+    sourceType: SourceType;
+  };
+  validationStatus: DataValidationStatus;
+  severity: IssueSeverity;
+  explanation: string;
+  evidenceBasis: string;
+  recommendedAuthorAction: string;
+  authorVerificationStatus: "Author verified" | "Needs Review";
+  createdAt: string;
+};
+
+export type DataValidationResult = {
+  id: string;
+  projectId: string;
+  userId?: string;
+  reviewType: "MVP deterministic data-to-claim validation";
+  score: number;
+  scoreExplanation: string;
+  items: DataValidationItem[];
+  statusSummary: Record<DataValidationStatus, number>;
+  severitySummary: Record<IssueSeverity, number>;
   createdAt: string;
 };
 

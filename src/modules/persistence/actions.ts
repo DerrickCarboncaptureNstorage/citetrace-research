@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ClaimRiskScore, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityReviewResult, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ReproducibilityReviewResult, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
+import type { AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ClaimRiskScore, ComplianceStatus, DataValidationResult, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityReviewResult, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ReproducibilityReviewResult, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { journalProfiles } from "@/modules/journals/profiles";
 import { getResearchFieldProfile } from "@/modules/fields/profiles";
@@ -14,10 +14,11 @@ import { generateAiUseDisclosureStatement } from "@/modules/disclosure/ai-disclo
 import { runReviewerRiskSimulation } from "@/modules/reviewer-risk/reviewer-risk";
 import { scoreClaims } from "@/modules/claim-risk/claim-risk";
 import { runMethodsReproducibilityReview } from "@/modules/reproducibility/methods-reproducibility";
+import { runDataToClaimValidation } from "@/modules/data-validator/data-to-claim-validator";
 import { MvpChunkingService, MvpMetadataExtractionService, MvpTextExtractionService, inferSourceType } from "@/modules/rag/ingestion";
 import { MockEmbeddingProvider, getDefaultEmbeddingProvider } from "@/modules/rag/embeddings";
 import { SupabaseRetrievalService, buildContextPacket, deterministicVectorSearch, keywordFallbackSearch } from "@/modules/rag/retrieval";
-import { mapAiDisclosure, mapClaimRiskScore, mapDocumentChunk, mapEvidencePassport, mapIntegrityReview, mapJournalComplianceIssue, mapJournalComplianceReview, mapProject, mapReproducibilityReview, mapReviewerRiskSimulation, mapSourceDocument } from "./mappers";
+import { mapAiDisclosure, mapClaimRiskScore, mapDataValidationResult, mapDocumentChunk, mapEvidencePassport, mapIntegrityReview, mapJournalComplianceIssue, mapJournalComplianceReview, mapProject, mapReproducibilityReview, mapReviewerRiskSimulation, mapSourceDocument } from "./mappers";
 
 type PersistenceActionResult<T = unknown> = {
   ok: boolean;
@@ -107,6 +108,17 @@ type ReproducibilityReviewActionInput = {
   auditEvents: AuditLogEvent[];
   evidencePassport?: EvidencePassport;
   integrityReview?: IntegrityReviewResult;
+};
+
+type DataValidationActionInput = {
+  projectId: string;
+  sourceDocuments: SourceDocument[];
+  evidenceItems: EvidenceItem[];
+  sections: ManuscriptSection[];
+  evidencePassport?: EvidencePassport;
+  claimRiskScores: ClaimRiskScore[];
+  reproducibilityReview?: ReproducibilityReviewResult;
+  auditEvents: AuditLogEvent[];
 };
 
 async function requireSupabaseUser() {
@@ -909,6 +921,45 @@ export async function runReproducibilityReviewAction(input: ReproducibilityRevie
     mode: "supabase",
     data: mapReproducibilityReview(data),
     message: `Methods Reproducibility Checker generated with score ${review.score}/100.`
+  };
+}
+
+export async function runDataValidationAction(input: DataValidationActionInput): Promise<PersistenceActionResult<DataValidationResult>> {
+  const review = runDataToClaimValidation(input);
+  const { supabase, userId, message } = await requireSupabaseUser();
+  if (!supabase || !userId) {
+    return { ok: true, mode: "mock", data: review, message: `Data-to-Claim Validator generated locally. ${message}` };
+  }
+
+  const { data, error } = await supabase
+    .from("data_validation_reviews")
+    .insert({
+      id: review.id,
+      user_id: userId,
+      project_id: input.projectId,
+      review_type: review.reviewType,
+      validation_score: review.score,
+      score_explanation: review.scoreExplanation,
+      items: review.items,
+      status_summary: review.statusSummary,
+      severity_summary: review.severitySummary,
+      review
+    })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    return { ok: false, mode: "supabase", message: `Data validation save failed: ${error?.message ?? "No row returned"}` };
+  }
+
+  await appendAuditLog(input.projectId, "data validation generated", `Data-to-Claim Validator generated with score ${review.score}/100 and ${review.items.length} validation items.`, userId);
+  revalidatePath(`/projects/${input.projectId}`);
+
+  return {
+    ok: true,
+    mode: "supabase",
+    data: mapDataValidationResult(data),
+    message: `Data-to-Claim Validator generated with score ${review.score}/100.`
   };
 }
 
