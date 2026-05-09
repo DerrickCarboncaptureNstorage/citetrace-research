@@ -12,7 +12,7 @@ export function SafetyBanner() {
           <span>Author verification required.</span>
           <span>AI-assisted support, not authorship replacement.</span>
           <span>Check every claim against its source.</span>
-          <span>No publication or peer-review guarantee.</span>
+          <span>ScholaSeal does not guarantee publication or peer-review acceptance.</span>
         </div>
       </div>
     </div>

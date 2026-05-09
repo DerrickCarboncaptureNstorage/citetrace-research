@@ -2532,6 +2532,13 @@ function claimRiskTone(level: ClaimRiskLevel): "good" | "warn" | "danger" | "neu
   return "danger";
 }
 
+function reproStatusTone(status: ReproducibilityReviewResult["status"]): "good" | "warn" | "danger" | "neutral" | "info" {
+  if (status === "Complete") return "good";
+  if (status === "Missing Critical Detail") return "danger";
+  if (status === "Needs Review") return "warn";
+  return "neutral";
+}
+
 function ExportPackPanel({ pack, onPreview, onPrint, onCopy }: { pack?: ResearchIntegrityExportPack; onPreview: () => void; onPrint: () => void; onCopy: () => void }) {
   return (
     <div className="grid gap-5">
