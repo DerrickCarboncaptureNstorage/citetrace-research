@@ -1,4 +1,4 @@
-import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ClaimRiskCategory, ClaimRiskLevel, ClaimRiskScore, ComplianceStatus, ContradictionReviewResult, ContradictionRiskItem, ContradictionStatus, DataValidationItem, DataValidationResult, DataValidationStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidencePassportStatus, IntegrityCategory, IntegrityIssue, IntegrityReviewResult, IssueSeverity, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ManuscriptSection, ProjectStatus, RagRun, RagRunStatus, RejectionRiskCategory, RejectionRiskItem, RejectionRiskMapResult, RejectionRiskStatus, RejectionRiskWorkspaceModule, ReproducibilityCategory, ReproducibilityChecklistItem, ReproducibilityIssue, ReproducibilityReviewResult, ReproducibilityStatus, RetrievalSource, ReviewerRiskCategory, ReviewerRiskItem, ReviewerRiskSimulationResult, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ClaimRiskCategory, ClaimRiskLevel, ClaimRiskScore, ComplianceStatus, ContradictionReviewResult, ContradictionRiskItem, ContradictionStatus, DataValidationItem, DataValidationResult, DataValidationStatus, DocumentChunk, DraftAgentOutput, DraftAgentOutputStatus, DraftReadinessItem, DraftReadinessStatus, DraftSection, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidencePassportStatus, IntegrityCategory, IntegrityIssue, IntegrityReviewResult, IssueSeverity, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ManuscriptSection, ProjectStatus, RagRun, RagRunStatus, RejectionRiskCategory, RejectionRiskItem, RejectionRiskMapResult, RejectionRiskStatus, RejectionRiskWorkspaceModule, ReproducibilityCategory, ReproducibilityChecklistItem, ReproducibilityIssue, ReproducibilityReviewResult, ReproducibilityStatus, RetrievalSource, ReviewerRiskCategory, ReviewerRiskItem, ReviewerRiskSimulationResult, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 
 type ProjectRow = {
   id: string;
@@ -263,6 +263,25 @@ type RejectionRiskMapRow = {
   status_summary?: Partial<Record<RejectionRiskStatus, number>> | null;
   review?: Partial<RejectionRiskMapResult> | null;
   created_at: string;
+};
+
+type DraftAgentOutputRow = {
+  id: string;
+  user_id?: string | null;
+  project_id: string;
+  section?: string | null;
+  status?: string | null;
+  label?: string | null;
+  draft_text?: string | null;
+  warnings?: unknown;
+  readiness_checklist?: unknown;
+  evidence_ids?: string[] | null;
+  source_references?: unknown;
+  provider_status?: string | null;
+  provider_message?: string | null;
+  output?: Partial<DraftAgentOutput> | null;
+  created_at: string;
+  updated_at: string;
 };
 
 export function mapProject(row: ProjectRow): ManuscriptProject {
@@ -680,6 +699,27 @@ export function mapRejectionRiskMap(row: RejectionRiskMapRow): RejectionRiskMapR
   };
 }
 
+export function mapDraftAgentOutput(row: DraftAgentOutputRow): DraftAgentOutput {
+  const output = row.output ?? {};
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    userId: row.user_id ?? undefined,
+    section: normalizeDraftSection(row.section ?? output.section),
+    status: normalizeDraftOutputStatus(row.status ?? output.status),
+    label: "Draft text — author review required.",
+    draftText: row.draft_text ?? String(output.draftText ?? ""),
+    warnings: Array.isArray(row.warnings) ? row.warnings.map(String) : Array.isArray(output.warnings) ? output.warnings.map(String) : [],
+    readinessChecklist: Array.isArray(row.readiness_checklist) ? row.readiness_checklist.map(mapDraftReadinessItemFromJson) : output.readinessChecklist ?? [],
+    evidenceIds: row.evidence_ids ?? output.evidenceIds ?? [],
+    sourceReferences: Array.isArray(row.source_references) ? row.source_references.map(String) : Array.isArray(output.sourceReferences) ? output.sourceReferences.map(String) : [],
+    providerStatus: row.provider_status === "Configured" || row.provider_status === "Error" ? row.provider_status : output.providerStatus === "Configured" || output.providerStatus === "Error" ? output.providerStatus : "Not configured",
+    providerMessage: row.provider_message ?? String(output.providerMessage ?? ""),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
 function normalizeAiDisclosureStatus(value?: string | null): AiDisclosureStatus {
   if (value === "Not Started" || value === "Drafted" || value === "Needs Review" || value === "Approved") {
     return value;
@@ -832,6 +872,50 @@ function normalizeRejectionRiskStatusSummary(value: unknown): Record<RejectionRi
     Resolved: Number(row.Resolved ?? 0),
     "Not Applicable": Number(row["Not Applicable"] ?? 0)
   };
+}
+
+function mapDraftReadinessItemFromJson(value: unknown): DraftReadinessItem {
+  const row = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  return {
+    id: String(row.id ?? crypto.randomUUID()),
+    label: String(row.label ?? ""),
+    status: normalizeDraftReadinessStatus(typeof row.status === "string" ? row.status : undefined),
+    detail: String(row.detail ?? "")
+  };
+}
+
+function normalizeDraftReadinessStatus(value?: string | null): DraftReadinessStatus {
+  if (value === "Ready" || value === "Warning" || value === "Blocked") {
+    return value;
+  }
+
+  return "Warning";
+}
+
+function normalizeDraftOutputStatus(value?: string | null): DraftAgentOutputStatus {
+  if (value === "Refused" || value === "Needs Review" || value === "Accepted" || value === "Edited" || value === "Rejected") {
+    return value;
+  }
+
+  return "Needs Review";
+}
+
+function normalizeDraftSection(value: unknown): DraftSection {
+  if (
+    value === "Title suggestions"
+    || value === "Abstract draft"
+    || value === "Introduction draft"
+    || value === "Literature Review / Background draft"
+    || value === "Methods draft"
+    || value === "Results draft"
+    || value === "Discussion draft"
+    || value === "Conclusion draft"
+    || value === "Limitations draft"
+  ) {
+    return value;
+  }
+
+  return "Abstract draft";
 }
 
 function mapDataValidationItemFromJson(value: unknown): DataValidationItem {

@@ -47,6 +47,7 @@ SUPABASE_SERVICE_ROLE_KEY=
 OPENAI_API_KEY=
 OPENAI_BASE_URL=https://api.openai.com/v1
 OPENAI_EMBEDDING_MODEL=text-embedding-3-small
+OPENAI_DRAFTING_MODEL=
 ```
 
 Do not commit real secrets.
@@ -82,6 +83,7 @@ supabase/migrations/0014_methods_reproducibility_reviews.sql
 supabase/migrations/0015_data_validation_reviews.sql
 supabase/migrations/0016_contradiction_reviews.sql
 supabase/migrations/0017_rejection_risk_maps.sql
+supabase/migrations/0018_draft_agent_outputs.sql
 ```
 
 The schema is RLS-ready. User-owned tables include `user_id` fields and policies that scope access to `auth.uid()`.
@@ -113,6 +115,7 @@ RLS assumptions:
 - `data_validation_reviews.user_id = auth.uid()`
 - `contradiction_reviews.user_id = auth.uid()`
 - `rejection_risk_maps.user_id = auth.uid()`
+- `draft_agent_outputs.user_id = auth.uid()`
 - project route handlers and server actions always use the authenticated user from the Supabase session
 
 ## Source Library And RAG Foundation
@@ -338,6 +341,22 @@ Phase 19 adds deterministic pre-submission rejection-risk mapping:
 
 The Rejection Risk score is deterministic pre-submission guidance only. ScholaSeal does not predict acceptance, guarantee publication, invent journal rules, create reviewer comments, or generate manuscript content.
 
+## Evidence-Grounded Manuscript Drafting Agent
+
+Phase 20 adds a guarded Drafting Agent workflow:
+
+- Drafting Agent workspace tab with section selector, evidence readiness checklist, author notes, draft preview, warnings panel, and accept/edit/reject controls
+- allowed sections: title suggestions, abstract, introduction, literature review/background, methods, results, discussion, conclusion, and limitations
+- refuses to draft when no approved evidence exists, or when section-specific prerequisites are missing
+- excludes unsupported and unverified evidence, warns on weak evidence, missing DOI/URL locators, high/critical claim risk, data-validation gaps, and contradiction-risk findings
+- all draft outputs are labelled: "Draft text — author review required."
+- provider-backed draft outputs are saved as Needs Review, never Approved
+- AI-use disclosure remains handled by the AI-Use Disclosure Engine, not the Drafting Agent
+- Supabase persistence through `draft_agent_outputs` when authenticated, with safe demo fallback when Supabase is not configured
+- audit events for draft generated, accepted, edited, and rejected
+
+When no LLM drafting provider is configured, the Drafting Agent does not fake manuscript text. It returns a safe readiness/refusal output listing missing requirements and approved evidence available for future provider-backed drafting. ScholaSeal does not claim draft output is submission-ready.
+
 ## Research Field Profiles
 
 ScholaSeal is designed for researchers across disciplines, including STEM, medicine, social sciences, humanities, business, engineering, environmental research, computer science, and earth sciences. CCUS, geoscience, and energy-transition projects remain useful examples, but the product is not limited to those domains.
@@ -373,6 +392,7 @@ src/modules/claim-risk      Deterministic claim-level risk scoring
 src/modules/data-validator  Deterministic data-to-claim validation
 src/modules/contradictions  Deterministic contradiction-risk guidance
 src/modules/rejection-risk  Deterministic pre-submission rejection-risk map
+src/modules/drafting        Evidence-grounded Drafting Agent readiness and provider boundary
 src/modules/reproducibility Deterministic methods reproducibility checks
 src/modules/passport        Evidence Passport generation logic
 src/modules/reviewer-risk   Deterministic reviewer-risk rule evaluation
@@ -390,13 +410,14 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Dashboard with Supabase-backed project loading and demo fallback
 - Validated new project form with research field profile selection and authenticated Supabase persistence
 - Journal profile templates for Elsevier-style, Springer Nature-style, and generic academic journals
-- Project workspace with Overview, Source Library, RAG Pipeline, Evidence Agent, AI Disclosure, Journal Compliance, Journal Checklist, Evidence Matrix, Data Validator, Contradictions, Manuscript Sections, Reproducibility, Integrity Review, Reviewer Risk, Rejection Risk, Evidence Passport, Export Pack, and Audit Log
+- Project workspace with Overview, Source Library, RAG Pipeline, Evidence Agent, Drafting Agent, AI Disclosure, Journal Compliance, Journal Checklist, Evidence Matrix, Data Validator, Contradictions, Manuscript Sections, Reproducibility, Integrity Review, Reviewer Risk, Rejection Risk, Evidence Passport, Export Pack, and Audit Log
 - Editable evidence matrix with authenticated Supabase save action and local fallback when env vars are absent
 - Editable section-based manuscript editor with authenticated Supabase save action and local fallback when env vars are absent
 - Source Library tab with manual source metadata, real text/CSV/Markdown ingestion, PDF registration boundary, and chunk viewer
 - RAG Pipeline tab with ingestion, chunking, embedding, retrieval, and last-run status
 - Batch embedding and retrieval query workflow with visible source-grounded context packets
 - Evidence Agent review workflow that converts retrieved excerpts into draft, unverified evidence proposals
+- Drafting Agent workflow that checks evidence readiness and only produces provider-backed, author-review draft text from approved evidence
 - Journal Compliance Agent workflow with deterministic profile-based findings and Supabase persistence
 - AI-Use Disclosure Engine with structured questionnaire, draft statement generation, approval status, compliance linkage, and Supabase persistence
 - Integrity Agent review with deterministic score, categorized findings, filters, and Supabase persistence
@@ -421,6 +442,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Drafting LLMs are not enabled; retrieval results and context packets remain author-reviewed inputs only.
 - Evidence Agent proposals are deterministic, excerpt-derived drafts and still require author verification before use.
 - Journal compliance findings are based on starter profiles and must be verified against current journal author instructions.
+- Drafting Agent demo mode does not generate manuscript text; provider-backed drafting requires configured LLM environment variables and author review.
 - AI-use disclosure drafts are generated only from questionnaire answers and must be checked against the target journal's current AI policy.
 - Integrity scores are deterministic rule outputs only and must not be treated as publication-readiness guarantees.
 - Evidence Passport scores are deterministic audit indicators only and must not be treated as peer-review or acceptance predictions.

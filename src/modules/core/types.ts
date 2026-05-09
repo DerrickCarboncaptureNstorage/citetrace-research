@@ -19,6 +19,18 @@ export type AiDisclosureStatus = "Not Started" | "Drafted" | "Needs Review" | "A
 export type ReproducibilityStatus = "Complete" | "Needs Review" | "Missing Critical Detail" | "Not Applicable";
 export type DataValidationStatus = "Supported" | "Needs Review" | "Unsupported" | "Not Assessable" | "Contradiction Risk";
 export type ContradictionStatus = "No Issue Detected" | "Needs Balance" | "Potential Contradiction" | "Weak Support" | "Not Assessable";
+export type DraftSection =
+  | "Title suggestions"
+  | "Abstract draft"
+  | "Introduction draft"
+  | "Literature Review / Background draft"
+  | "Methods draft"
+  | "Results draft"
+  | "Discussion draft"
+  | "Conclusion draft"
+  | "Limitations draft";
+export type DraftAgentOutputStatus = "Refused" | "Needs Review" | "Accepted" | "Edited" | "Rejected";
+export type DraftReadinessStatus = "Ready" | "Warning" | "Blocked";
 export type RejectionRiskStatus = "Open" | "Needs Review" | "Resolved" | "Not Applicable";
 export type RejectionRiskCategory =
   | "Journal scope mismatch"
@@ -484,6 +496,31 @@ export type RejectionRiskMapResult = {
   categorySummary: Record<RejectionRiskCategory, number>;
   statusSummary: Record<RejectionRiskStatus, number>;
   createdAt: string;
+};
+
+export type DraftReadinessItem = {
+  id: string;
+  label: string;
+  status: DraftReadinessStatus;
+  detail: string;
+};
+
+export type DraftAgentOutput = {
+  id: string;
+  projectId: string;
+  userId?: string;
+  section: DraftSection;
+  status: DraftAgentOutputStatus;
+  label: "Draft text — author review required.";
+  draftText: string;
+  warnings: string[];
+  readinessChecklist: DraftReadinessItem[];
+  evidenceIds: string[];
+  sourceReferences: string[];
+  providerStatus: "Not configured" | "Configured" | "Error";
+  providerMessage: string;
+  createdAt: string;
+  updatedAt: string;
 };
 
 export type SourceDocument = {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
   AlertTriangle,
   Bot,
@@ -32,19 +32,20 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Notice } from "@/components/ui/notice";
 import { formatDate } from "@/lib/utils";
-import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ClaimRiskLevel, ClaimRiskScore, ComplianceStatus, ContradictionReviewResult, ContradictionStatus, DataValidationResult, DataValidationStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityCategory, IntegrityReviewResult, IssueSeverity, JournalComplianceReview, ManuscriptProject, RagPipelineStatus, RejectionRiskCategory, RejectionRiskMapResult, RejectionRiskStatus, ReproducibilityCategory, ReproducibilityReviewResult, ResearchIntegrityExportPack, ReviewerRiskCategory, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ClaimRiskLevel, ClaimRiskScore, ComplianceStatus, ContradictionReviewResult, ContradictionStatus, DataValidationResult, DataValidationStatus, DocumentChunk, DraftAgentOutput, DraftReadinessStatus, DraftSection, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityCategory, IntegrityReviewResult, IssueSeverity, JournalComplianceReview, ManuscriptProject, RagPipelineStatus, RejectionRiskCategory, RejectionRiskMapResult, RejectionRiskStatus, ReproducibilityCategory, ReproducibilityReviewResult, ResearchIntegrityExportPack, ReviewerRiskCategory, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 import { runEvidenceAgent, proposalToEvidenceItem, validateEvidenceProposal } from "@/modules/agents/evidence-agent";
 import { runIntegrityAgentReview } from "@/modules/integrity/integrity-checker";
 import { defaultAiDisclosureAnswers, deriveAiDisclosureStatus, generateAiUseDisclosureStatement, getAiUseLabels } from "@/modules/disclosure/ai-disclosure";
 import { generateResearchIntegrityExportPack } from "@/modules/export-pack/export-pack";
 import { summarizeClaimRisks } from "@/modules/claim-risk/claim-risk";
+import { draftSections, evaluateDraftReadiness } from "@/modules/drafting/drafting-agent";
 import { getResearchFieldProfile } from "@/modules/fields/profiles";
 import { buildJournalChecklist } from "@/modules/journals/checklist";
 import { journalProfiles } from "@/modules/journals/profiles";
 import type { JournalProfile } from "@/modules/core/types";
-import { appendAuditLogAction, generateEmbeddingsForProjectAction, generateEmbeddingsForSourceAction, generateEvidencePassportAction, ingestSourceFileAction, runClaimRiskScoringAction, runContradictionReviewAction, runDataValidationAction, runIntegrityReviewAction, runJournalComplianceReviewAction, runRejectionRiskMapAction, runReproducibilityReviewAction, runRetrievalQueryAction, runReviewerRiskSimulationAction, saveAiDisclosureAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction, updateComplianceIssueStatusAction } from "@/modules/persistence/actions";
+import { appendAuditLogAction, generateEmbeddingsForProjectAction, generateEmbeddingsForSourceAction, generateEvidencePassportAction, ingestSourceFileAction, runClaimRiskScoringAction, runContradictionReviewAction, runDataValidationAction, runDraftingAgentAction, runIntegrityReviewAction, runJournalComplianceReviewAction, runRejectionRiskMapAction, runReproducibilityReviewAction, runRetrievalQueryAction, runReviewerRiskSimulationAction, saveAiDisclosureAction, saveDraftAgentOutputAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction, updateComplianceIssueStatusAction } from "@/modules/persistence/actions";
 
-const tabs = ["Overview", "Source Library", "RAG Pipeline", "Evidence Agent", "AI Disclosure", "Journal Compliance", "Journal Checklist", "Evidence Matrix", "Data Validator", "Contradictions", "Manuscript Sections", "Reproducibility", "Integrity Review", "Reviewer Risk", "Rejection Risk", "Evidence Passport", "Export Pack", "Audit Log"] as const;
+const tabs = ["Overview", "Source Library", "RAG Pipeline", "Evidence Agent", "Drafting Agent", "AI Disclosure", "Journal Compliance", "Journal Checklist", "Evidence Matrix", "Data Validator", "Contradictions", "Manuscript Sections", "Reproducibility", "Integrity Review", "Reviewer Risk", "Rejection Risk", "Evidence Passport", "Export Pack", "Audit Log"] as const;
 type Tab = (typeof tabs)[number];
 
 const tabIcons: Record<Tab, React.ComponentType<{ className?: string }>> = {
@@ -52,6 +53,7 @@ const tabIcons: Record<Tab, React.ComponentType<{ className?: string }>> = {
   "Source Library": Upload,
   "RAG Pipeline": Network,
   "Evidence Agent": Bot,
+  "Drafting Agent": Bot,
   "AI Disclosure": Sparkles,
   "Journal Compliance": ClipboardCheck,
   "Journal Checklist": ListChecks,
@@ -88,6 +90,7 @@ export function WorkspaceClient({
   initialDataValidationResult,
   initialContradictionReview,
   initialRejectionRiskMap,
+  initialDraftAgentOutputs,
   initialRagPipelineStatus,
   persistenceMode,
   persistenceNotice
@@ -109,6 +112,7 @@ export function WorkspaceClient({
   initialDataValidationResult?: DataValidationResult;
   initialContradictionReview?: ContradictionReviewResult;
   initialRejectionRiskMap?: RejectionRiskMapResult;
+  initialDraftAgentOutputs: DraftAgentOutput[];
   initialRagPipelineStatus: RagPipelineStatus;
   persistenceMode: PersistenceMode;
   persistenceNotice?: string;
@@ -133,6 +137,7 @@ export function WorkspaceClient({
   const [contradictionReview, setContradictionReview] = useState<ContradictionReviewResult | undefined>(initialContradictionReview);
   const [reviewerRiskSimulation, setReviewerRiskSimulation] = useState<ReviewerRiskSimulationResult | undefined>(initialReviewerRiskSimulation);
   const [rejectionRiskMap, setRejectionRiskMap] = useState<RejectionRiskMapResult | undefined>(initialRejectionRiskMap);
+  const [draftAgentOutputs, setDraftAgentOutputs] = useState<DraftAgentOutput[]>(initialDraftAgentOutputs);
   const [exportPack, setExportPack] = useState<ResearchIntegrityExportPack | undefined>();
   const [integrityReview, setIntegrityReview] = useState<IntegrityReviewResult>(() => initialIntegrityReview ?? runIntegrityAgentReview({
     projectId: project.id,
@@ -276,6 +281,69 @@ export function WorkspaceClient({
     setEvidenceProposals(evidenceProposals.map((item) => (item.id === proposal.id ? { ...item, status: "Rejected" } : item)));
     setStatusMessage("Evidence proposal rejected. It was not added to the Evidence Matrix.");
     addAudit("evidence item rejected", `Evidence proposal from ${proposal.sourceTitle} rejected before acceptance.`);
+  };
+
+  const upsertDraftOutput = (output: DraftAgentOutput) => {
+    setDraftAgentOutputs((outputs) => [output, ...outputs.filter((item) => item.id !== output.id)]);
+  };
+
+  const runDraftingAgent = (section: DraftSection, authorNotes: string) => {
+    startTransition(async () => {
+      const result = await runDraftingAgentAction({
+        project,
+        section,
+        evidenceItems,
+        sourceDocuments,
+        claimRiskScores,
+        dataValidationResult,
+        contradictionReview,
+        authorNotes
+      });
+      setStatusMessage(result.message);
+      if (result.data) {
+        upsertDraftOutput(result.data);
+        addAudit("draft generated", `Drafting Agent evaluated ${section} with status ${result.data.status}.`, false);
+      }
+    });
+  };
+
+  const saveDraftOutput = (output: DraftAgentOutput, auditAction: "draft accepted" | "draft edited" | "draft rejected") => {
+    upsertDraftOutput(output);
+    addAudit(auditAction, `Drafting Agent output for ${output.section} marked ${output.status}.`, false);
+    startTransition(async () => {
+      const result = await saveDraftAgentOutputAction(output, auditAction);
+      setStatusMessage(result.message);
+      if (result.data) {
+        upsertDraftOutput(result.data);
+      }
+    });
+  };
+
+  const acceptDraftOutput = (output: DraftAgentOutput) => {
+    if (!output.draftText.trim() || output.status === "Refused" || output.providerStatus !== "Configured") {
+      setStatusMessage("Only configured-provider draft text can be accepted into manuscript sections. Demo placeholders must not be treated as manuscript text.");
+      return;
+    }
+
+    const sectionName = draftSectionToManuscriptSection(output.section);
+    const updatedAt = new Date().toISOString();
+    setSections((current) => current.map((section) => section.name === sectionName ? {
+      ...section,
+      draftText: output.draftText,
+      linkedEvidenceCount: output.evidenceIds.length,
+      unsupportedClaimCount: 0,
+      authorReviewStatus: "Needs Review",
+      lastUpdated: updatedAt
+    } : section));
+    saveDraftOutput({ ...output, status: "Accepted", updatedAt }, "draft accepted");
+  };
+
+  const editDraftOutput = (output: DraftAgentOutput, draftText: string) => {
+    saveDraftOutput({ ...output, draftText: ensureDraftLabel(draftText), status: "Edited", updatedAt: new Date().toISOString() }, "draft edited");
+  };
+
+  const rejectDraftOutput = (output: DraftAgentOutput) => {
+    saveDraftOutput({ ...output, status: "Rejected", updatedAt: new Date().toISOString() }, "draft rejected");
   };
 
   const changeComplianceProfile = (profileId: string) => {
@@ -589,6 +657,7 @@ export function WorkspaceClient({
         {activeTab === "Source Library" ? <SourceLibrary projectId={project.id} sources={sourceDocuments} chunks={documentChunks} setSources={setSourceDocuments} setChunks={setDocumentChunks} onAudit={addAudit} onSave={saveSources} onEmbedSource={embedSource} isSaving={isPending} startTransition={startTransition} setStatusMessage={setStatusMessage} persistenceMode={persistenceMode} /> : null}
         {activeTab === "RAG Pipeline" ? <RagPipelinePanel status={ragPipelineStatus} sourceCount={sourceDocuments.length} chunks={documentChunks} matches={retrievalMatches} contextPacket={contextPacket} onEmbedProject={embedProject} onRunRetrieval={runRetrieval} isPending={isPending} persistenceMode={persistenceMode} /> : null}
         {activeTab === "Evidence Agent" ? <EvidenceAgentPanel matches={retrievalMatches} contextPacket={contextPacket} proposals={evidenceProposals} rejected={rejectedProposalReasons} onRun={runEvidenceProposalGeneration} onUpdate={updateEvidenceProposal} onAccept={acceptEvidenceProposal} onReject={rejectEvidenceProposal} /> : null}
+        {activeTab === "Drafting Agent" ? <DraftingAgentPanel project={project} outputs={draftAgentOutputs} evidenceItems={evidenceItems} sourceDocuments={sourceDocuments} claimRiskScores={claimRiskScores} dataValidationResult={dataValidationResult} contradictionReview={contradictionReview} onGenerate={runDraftingAgent} onAccept={acceptDraftOutput} onEdit={editDraftOutput} onReject={rejectDraftOutput} isPending={isPending} /> : null}
         {activeTab === "AI Disclosure" ? <AiDisclosurePanel projectId={project.id} disclosure={aiDisclosure} onSave={saveAiDisclosure} isSaving={isPending} /> : null}
         {activeTab === "Journal Compliance" ? <JournalCompliancePanel profileId={complianceProfileId} review={complianceReview} aiDisclosure={aiDisclosure} isPending={isPending} onProfileChange={changeComplianceProfile} onRun={runComplianceReview} onUpdateIssue={updateComplianceIssue} /> : null}
         {activeTab === "Journal Checklist" ? <JournalChecklist items={checklistItems} /> : null}
@@ -1406,6 +1475,193 @@ function EvidenceAgentPanel({
           })}
         </div>
       )}
+    </div>
+  );
+}
+
+function DraftingAgentPanel({
+  project,
+  outputs,
+  evidenceItems,
+  sourceDocuments,
+  claimRiskScores,
+  dataValidationResult,
+  contradictionReview,
+  onGenerate,
+  onAccept,
+  onEdit,
+  onReject,
+  isPending
+}: {
+  project: ManuscriptProject;
+  outputs: DraftAgentOutput[];
+  evidenceItems: EvidenceItem[];
+  sourceDocuments: SourceDocument[];
+  claimRiskScores: ClaimRiskScore[];
+  dataValidationResult?: DataValidationResult;
+  contradictionReview?: ContradictionReviewResult;
+  onGenerate: (section: DraftSection, authorNotes: string) => void;
+  onAccept: (output: DraftAgentOutput) => void;
+  onEdit: (output: DraftAgentOutput, draftText: string) => void;
+  onReject: (output: DraftAgentOutput) => void;
+  isPending: boolean;
+}) {
+  const [section, setSection] = useState<DraftSection>("Abstract draft");
+  const [authorNotes, setAuthorNotes] = useState("");
+  const latest = outputs[0];
+  const [editedText, setEditedText] = useState("");
+  const readiness = evaluateDraftReadiness({
+    project,
+    section,
+    evidenceItems,
+    sourceDocuments,
+    claimRiskScores,
+    dataValidationResult,
+    contradictionReview,
+    authorNotes
+  });
+  const approvedCount = evidenceItems.filter((item) => item.claim.trim() && item.evidenceExcerpt.trim() && item.sourceTitle.trim() && item.authors.trim() && item.year.trim() && !item.needsAuthorReview).length;
+  const usableCount = evidenceItems.filter((item) => item.claim.trim() && item.evidenceExcerpt.trim() && item.sourceTitle.trim() && item.authors.trim() && item.year.trim() && !item.needsAuthorReview && item.evidenceStrength !== "Unsupported").length;
+
+  useEffect(() => {
+    setEditedText(latest?.draftText ?? "");
+  }, [latest?.id, latest?.draftText]);
+
+  const previewText = editedText || latest?.draftText || "";
+
+  return (
+    <div className="grid gap-5">
+      <Notice title="Evidence-grounded drafting only" tone="safety">
+        ScholaSeal supports evidence-grounded drafting. It does not replace author judgement, expert review, journal policy checks, or peer review.
+      </Notice>
+      <Notice title="Draft text — author review required." tone="warning">
+        Drafting Agent outputs are saved as Needs Review when provider-backed text is generated. Demo mode does not fake manuscript drafting text.
+      </Notice>
+
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h2 className="flex items-center gap-2 text-xl font-semibold"><Bot className="h-5 w-5 text-mineral" /> Drafting Agent</h2>
+              <p className="mt-1 text-sm text-slate-600">Creates author-review draft text only from approved evidence, source metadata, project details, and author notes when a drafting provider is configured.</p>
+            </div>
+            <Button type="button" onClick={() => onGenerate(section, authorNotes)} disabled={isPending} className="w-full sm:w-auto">
+              <Bot className="h-4 w-4" />
+              {isPending ? "Evaluating..." : "Generate draft"}
+            </Button>
+          </div>
+        </CardHeader>
+        <CardBody>
+          <div className="grid gap-4 lg:grid-cols-[1fr_1fr]">
+            <Field label="Section selector">
+              <select className={inputClass} value={section} onChange={(event) => setSection(event.target.value as DraftSection)}>
+                {draftSections.map((value) => <option key={value}>{value}</option>)}
+              </select>
+            </Field>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Metric icon={<CheckCircle2 className="h-4 w-4" />} label="Approved evidence" value={String(approvedCount)} />
+              <Metric icon={<FileText className="h-4 w-4" />} label="Usable for drafting" value={String(usableCount)} />
+            </div>
+          </div>
+          <Field label="Author notes">
+            <textarea className={inputClass} rows={4} value={authorNotes} onChange={(event) => setAuthorNotes(event.target.value)} placeholder="Optional author notes for scope, emphasis, methods details, or limits. Do not add unsupported claims here." />
+          </Field>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Evidence readiness checklist</h2>
+          <p className="mt-1 text-sm text-slate-600">Readiness is deterministic and based on the selected section, evidence matrix, source metadata, claim risk, data validation, and contradiction review.</p>
+        </CardHeader>
+        <CardBody>
+          <div className="grid gap-3 md:grid-cols-2">
+            {readiness.map((item) => (
+              <div key={item.id} className="rounded-md border border-slate-200 bg-slate-50 p-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="font-semibold text-ink">{item.label}</h3>
+                    <p className="mt-1 text-sm leading-6 text-slate-600">{item.detail}</p>
+                  </div>
+                  <Badge tone={draftReadinessTone(item.status)}>{item.status}</Badge>
+                </div>
+              </div>
+            ))}
+          </div>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Draft preview</h2>
+          <p className="mt-1 text-sm text-slate-600">Provider-backed draft text must include evidence IDs or source references internally and is never submission-ready.</p>
+        </CardHeader>
+        <CardBody>
+          {latest ? (
+            <div className="grid gap-4">
+              <div className="flex flex-wrap gap-2">
+                <Badge tone={latest.status === "Needs Review" || latest.status === "Edited" ? "warn" : latest.status === "Accepted" ? "good" : latest.status === "Rejected" || latest.status === "Refused" ? "danger" : "neutral"}>{latest.status}</Badge>
+                <Badge tone={latest.providerStatus === "Configured" ? "good" : latest.providerStatus === "Error" ? "danger" : "warn"}>{latest.providerStatus}</Badge>
+                <Badge tone="info">{latest.section}</Badge>
+                <Badge tone="warn">{latest.label}</Badge>
+              </div>
+              <textarea className={inputClass} rows={12} value={previewText} onChange={(event) => setEditedText(event.target.value)} />
+              <div className="grid gap-3 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
+                <div><strong className="text-ink">Provider message:</strong> {latest.providerMessage}</div>
+                <div><strong className="text-ink">Evidence IDs:</strong> {latest.evidenceIds.length > 0 ? latest.evidenceIds.join(", ") : "None"}</div>
+                <div><strong className="text-ink">Source references:</strong> {latest.sourceReferences.length > 0 ? latest.sourceReferences.join(" | ") : "None"}</div>
+              </div>
+              <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+                <Button type="button" variant="subtle" onClick={() => onReject(latest)} disabled={latest.status === "Rejected"}>Reject</Button>
+                <Button type="button" variant="secondary" onClick={() => onEdit(latest, previewText)} disabled={!latest.draftText.trim() || latest.status === "Rejected"}>Save edits</Button>
+                <Button type="button" onClick={() => onAccept({ ...latest, draftText: ensureDraftLabel(previewText) })} disabled={latest.status === "Refused" || latest.status === "Rejected" || latest.providerStatus !== "Configured"}>
+                  Accept into Manuscript Sections
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <EmptyState title="No Drafting Agent output yet" description="Select a section and run the agent. Without a configured drafting provider, ScholaSeal will show readiness and a safe refusal instead of fake manuscript text." />
+          )}
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Warnings panel</h2>
+        </CardHeader>
+        <CardBody>
+          {latest?.warnings.length ? (
+            <div className="grid gap-2">
+              {latest.warnings.map((warning) => <Notice key={warning} title="Drafting caution" tone="warning">{warning}</Notice>)}
+            </div>
+          ) : (
+            <EmptyState title="No draft warnings yet" description="Warnings appear for weak evidence, missing DOI/URL, high claim risk, data-validation risks, contradiction risks, unsupported evidence, or unverified evidence." />
+          )}
+        </CardBody>
+      </Card>
+
+      {outputs.length > 1 ? (
+        <Card>
+          <CardHeader>
+            <h2 className="text-xl font-semibold">Recent draft outputs</h2>
+          </CardHeader>
+          <CardBody>
+            <div className="grid gap-3">
+              {outputs.slice(1, 6).map((output) => (
+                <div key={output.id} className="rounded-md border border-slate-200 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-ink">{output.section}</span>
+                    <span className="flex flex-wrap gap-2">
+                      <Badge tone={output.status === "Accepted" ? "good" : output.status === "Refused" || output.status === "Rejected" ? "danger" : "warn"}>{output.status}</Badge>
+                      <Badge tone="neutral">{formatDate(output.createdAt)}</Badge>
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </CardBody>
+        </Card>
+      ) : null}
     </div>
   );
 }
@@ -3199,6 +3455,33 @@ function rejectionRiskStatusTone(status: RejectionRiskStatus): "good" | "warn" |
   if (status === "Open") return "danger";
   if (status === "Needs Review") return "warn";
   return "neutral";
+}
+
+function draftReadinessTone(status: DraftReadinessStatus): "good" | "warn" | "danger" | "neutral" | "info" {
+  if (status === "Ready") return "good";
+  if (status === "Warning") return "warn";
+  return "danger";
+}
+
+function draftSectionToManuscriptSection(section: DraftSection) {
+  const map: Record<DraftSection, string> = {
+    "Title suggestions": "Title",
+    "Abstract draft": "Abstract",
+    "Introduction draft": "Introduction",
+    "Literature Review / Background draft": "Literature Review / Background",
+    "Methods draft": "Methods",
+    "Results draft": "Results",
+    "Discussion draft": "Discussion",
+    "Conclusion draft": "Conclusion",
+    "Limitations draft": "Discussion"
+  };
+  return map[section];
+}
+
+function ensureDraftLabel(text: string) {
+  const label = "Draft text — author review required.";
+  const trimmed = text.trim();
+  return trimmed.startsWith(label) ? trimmed : `${label}\n\n${trimmed}`;
 }
 
 function severityRank(severity: IssueSeverity) {

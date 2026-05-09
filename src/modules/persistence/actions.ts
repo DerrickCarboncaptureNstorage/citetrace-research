@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ClaimRiskScore, ComplianceStatus, ContradictionReviewResult, DataValidationResult, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityReviewResult, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, RejectionRiskMapResult, ReproducibilityReviewResult, ResearchIntegrityExportPack, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
+import type { AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ClaimRiskScore, ComplianceStatus, ContradictionReviewResult, DataValidationResult, DocumentChunk, DraftAgentOutput, DraftSection, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityReviewResult, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, RejectionRiskMapResult, ReproducibilityReviewResult, ResearchIntegrityExportPack, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { journalProfiles } from "@/modules/journals/profiles";
 import { getResearchFieldProfile } from "@/modules/fields/profiles";
@@ -17,10 +17,11 @@ import { runMethodsReproducibilityReview } from "@/modules/reproducibility/metho
 import { runDataToClaimValidation } from "@/modules/data-validator/data-to-claim-validator";
 import { runContradictionReview } from "@/modules/contradictions/contradictory-evidence-finder";
 import { runJournalRejectionRiskMap } from "@/modules/rejection-risk/journal-rejection-risk";
+import { runDraftingAgent } from "@/modules/drafting/drafting-agent";
 import { MvpChunkingService, MvpMetadataExtractionService, MvpTextExtractionService, inferSourceType } from "@/modules/rag/ingestion";
 import { MockEmbeddingProvider, getDefaultEmbeddingProvider } from "@/modules/rag/embeddings";
 import { SupabaseRetrievalService, buildContextPacket, deterministicVectorSearch, keywordFallbackSearch } from "@/modules/rag/retrieval";
-import { mapAiDisclosure, mapClaimRiskScore, mapContradictionReview, mapDataValidationResult, mapDocumentChunk, mapEvidencePassport, mapIntegrityReview, mapJournalComplianceIssue, mapJournalComplianceReview, mapProject, mapRejectionRiskMap, mapReproducibilityReview, mapReviewerRiskSimulation, mapSourceDocument } from "./mappers";
+import { mapAiDisclosure, mapClaimRiskScore, mapContradictionReview, mapDataValidationResult, mapDocumentChunk, mapDraftAgentOutput, mapEvidencePassport, mapIntegrityReview, mapJournalComplianceIssue, mapJournalComplianceReview, mapProject, mapRejectionRiskMap, mapReproducibilityReview, mapReviewerRiskSimulation, mapSourceDocument } from "./mappers";
 
 type PersistenceActionResult<T = unknown> = {
   ok: boolean;
@@ -152,6 +153,17 @@ type RejectionRiskMapActionInput = {
   evidencePassport?: EvidencePassport;
   exportPack?: ResearchIntegrityExportPack;
   auditEvents: AuditLogEvent[];
+};
+
+type DraftingAgentActionInput = {
+  project: ManuscriptProject;
+  section: DraftSection;
+  evidenceItems: EvidenceItem[];
+  sourceDocuments: SourceDocument[];
+  claimRiskScores: ClaimRiskScore[];
+  dataValidationResult?: DataValidationResult;
+  contradictionReview?: ContradictionReviewResult;
+  authorNotes: string;
 };
 
 async function requireSupabaseUser() {
@@ -1095,6 +1107,61 @@ export async function runRejectionRiskMapAction(input: RejectionRiskMapActionInp
   };
 }
 
+export async function runDraftingAgentAction(input: DraftingAgentActionInput): Promise<PersistenceActionResult<DraftAgentOutput>> {
+  const output = await runDraftingAgent(input);
+  const { supabase, userId, message } = await requireSupabaseUser();
+  if (!supabase || !userId) {
+    return { ok: true, mode: "mock", data: output, message: `Drafting Agent evaluated locally. ${message}` };
+  }
+
+  const { data, error } = await supabase
+    .from("draft_agent_outputs")
+    .insert(toDraftAgentOutputRow(output, userId))
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    return { ok: false, mode: "supabase", message: `Drafting Agent output save failed: ${error?.message ?? "No row returned"}` };
+  }
+
+  await appendAuditLog(input.project.id, "draft generated", `Drafting Agent ${output.status === "Refused" ? "refused drafting" : "generated draft"} for ${output.section}.`, userId);
+  revalidatePath(`/projects/${input.project.id}`);
+
+  return {
+    ok: true,
+    mode: "supabase",
+    data: mapDraftAgentOutput(data),
+    message: output.status === "Refused" ? "Drafting Agent did not produce manuscript text. Review readiness details." : "Drafting Agent output saved as Needs Review."
+  };
+}
+
+export async function saveDraftAgentOutputAction(output: DraftAgentOutput, auditAction: "draft accepted" | "draft edited" | "draft rejected"): Promise<PersistenceActionResult<DraftAgentOutput>> {
+  const { supabase, userId, message } = await requireSupabaseUser();
+  if (!supabase || !userId) {
+    return { ok: true, mode: "mock", data: output, message: `Draft Agent output updated locally. ${message}` };
+  }
+
+  const { data, error } = await supabase
+    .from("draft_agent_outputs")
+    .upsert(toDraftAgentOutputRow(output, userId), { onConflict: "id" })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    return { ok: false, mode: "supabase", message: `Draft Agent output update failed: ${error?.message ?? "No row returned"}` };
+  }
+
+  await appendAuditLog(output.projectId, auditAction, `Drafting Agent output for ${output.section} marked ${output.status}.`, userId);
+  revalidatePath(`/projects/${output.projectId}`);
+
+  return {
+    ok: true,
+    mode: "supabase",
+    data: mapDraftAgentOutput(data),
+    message: `Draft Agent output ${output.status.toLowerCase()} and saved.`
+  };
+}
+
 export async function generateEvidencePassportAction(input: EvidencePassportActionInput): Promise<PersistenceActionResult<EvidencePassport>> {
   const journalProfile = journalProfiles.find((item) => item.id === input.journalProfileId) ?? journalProfiles[2];
   const researchFieldProfile = getResearchFieldProfile(input.project.researchField);
@@ -1304,6 +1371,26 @@ function parseBoundedInteger(value: string, fallback: number, min: number, max: 
 
 function sanitizeFileName(fileName: string) {
   return fileName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 180);
+}
+
+function toDraftAgentOutputRow(output: DraftAgentOutput, userId: string) {
+  return {
+    ...(isUuid(output.id) ? { id: output.id } : {}),
+    user_id: userId,
+    project_id: output.projectId,
+    section: output.section,
+    status: output.status,
+    label: output.label,
+    draft_text: output.draftText,
+    warnings: output.warnings,
+    readiness_checklist: output.readinessChecklist,
+    evidence_ids: output.evidenceIds,
+    source_references: output.sourceReferences,
+    provider_status: output.providerStatus,
+    provider_message: output.providerMessage,
+    output,
+    updated_at: output.updatedAt
+  };
 }
 
 async function appendAuditLog(projectId: string, action: string, details: string, userId: string, actor = "Author"): Promise<PersistenceActionResult> {

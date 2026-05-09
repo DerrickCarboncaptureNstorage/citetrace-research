@@ -1,4 +1,5 @@
 import type { AgentResult } from "@/modules/core/types";
+import { runDraftingAgent } from "@/modules/drafting/drafting-agent";
 import { runEvidenceAgent } from "./evidence-agent";
 import { runJournalComplianceAgent } from "./journal-compliance-agent";
 
@@ -25,6 +26,6 @@ class MvpAgent<TInput, TOutput> implements ResearchAgent<TInput, TOutput> {
 
 export const LiteratureAgent = new MvpAgent<unknown, unknown>("LiteratureAgent");
 export const EvidenceAgent = { name: "EvidenceAgent", run: runEvidenceAgent };
-export const DraftingAgent = new MvpAgent<unknown, unknown>("DraftingAgent");
+export const DraftingAgent = { name: "DraftingAgent", run: runDraftingAgent };
 export const IntegrityAgent = new MvpAgent<unknown, unknown>("IntegrityAgent");
 export const JournalComplianceAgent = { name: "JournalComplianceAgent", run: runJournalComplianceAgent };
