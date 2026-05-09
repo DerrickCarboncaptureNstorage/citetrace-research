@@ -16,6 +16,21 @@ export type EmbeddingStatus = "Not started" | "Pending" | "Embedded" | "Failed" 
 export type EvidencePassportStatus = "Complete" | "Needs Review" | "High Risk" | "Missing Evidence";
 export type EvidencePassportAudience = "Supervisor review" | "Co-author review" | "Journal preparation" | "Research integrity audit";
 export type AiDisclosureStatus = "Not Started" | "Drafted" | "Needs Review" | "Approved";
+export type ReproducibilityStatus = "Complete" | "Needs Review" | "Missing Critical Detail" | "Not Applicable";
+export type ReproducibilityCategory =
+  | "Methods"
+  | "Data Sources"
+  | "Sample/Data Size"
+  | "Software/Tools"
+  | "Parameters/Settings"
+  | "Models/Assumptions"
+  | "Experimental Protocol"
+  | "Statistical Methods"
+  | "Code Availability"
+  | "Data Availability"
+  | "Uncertainty/Limitations"
+  | "Ethics/Approval"
+  | "Field Profile";
 export type ClaimRiskLevel = "Low" | "Medium" | "High" | "Critical";
 export type ClaimRiskCategory =
   | "Unsupported claim"
@@ -289,6 +304,44 @@ export type ClaimRiskScore = {
     doiOrUrl: string;
     retrievalSource: RetrievalSource;
   };
+  createdAt: string;
+};
+
+export type ReproducibilityChecklistItem = {
+  id: string;
+  requirementName: string;
+  category: ReproducibilityCategory;
+  status: ReproducibilityStatus;
+  severity: IssueSeverity;
+  evidenceBasis: string;
+  recommendedAuthorAction: string;
+  relatedManuscriptSection?: string;
+};
+
+export type ReproducibilityIssue = {
+  id: string;
+  issueTitle: string;
+  category: ReproducibilityCategory;
+  severity: IssueSeverity;
+  explanation: string;
+  evidenceBasis: string;
+  recommendedAuthorAction: string;
+  relatedManuscriptSection?: string;
+};
+
+export type ReproducibilityReviewResult = {
+  id: string;
+  projectId: string;
+  userId?: string;
+  reviewType: "MVP deterministic methods reproducibility review";
+  status: ReproducibilityStatus;
+  score: number;
+  scoreExplanation: string;
+  issues: ReproducibilityIssue[];
+  checklist: ReproducibilityChecklistItem[];
+  fieldProfileChecks: ReproducibilityChecklistItem[];
+  severitySummary: Record<IssueSeverity, number>;
+  categorySummary: Record<ReproducibilityCategory, number>;
   createdAt: string;
 };
 

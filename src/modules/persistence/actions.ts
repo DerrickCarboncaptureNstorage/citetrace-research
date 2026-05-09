@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ClaimRiskScore, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityReviewResult, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
+import type { AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ClaimRiskScore, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityReviewResult, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ReproducibilityReviewResult, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { journalProfiles } from "@/modules/journals/profiles";
 import { getResearchFieldProfile } from "@/modules/fields/profiles";
@@ -13,10 +13,11 @@ import { generateEvidencePassport } from "@/modules/passport/evidence-passport";
 import { generateAiUseDisclosureStatement } from "@/modules/disclosure/ai-disclosure";
 import { runReviewerRiskSimulation } from "@/modules/reviewer-risk/reviewer-risk";
 import { scoreClaims } from "@/modules/claim-risk/claim-risk";
+import { runMethodsReproducibilityReview } from "@/modules/reproducibility/methods-reproducibility";
 import { MvpChunkingService, MvpMetadataExtractionService, MvpTextExtractionService, inferSourceType } from "@/modules/rag/ingestion";
 import { MockEmbeddingProvider, getDefaultEmbeddingProvider } from "@/modules/rag/embeddings";
 import { SupabaseRetrievalService, buildContextPacket, deterministicVectorSearch, keywordFallbackSearch } from "@/modules/rag/retrieval";
-import { mapAiDisclosure, mapClaimRiskScore, mapDocumentChunk, mapEvidencePassport, mapIntegrityReview, mapJournalComplianceIssue, mapJournalComplianceReview, mapProject, mapReviewerRiskSimulation, mapSourceDocument } from "./mappers";
+import { mapAiDisclosure, mapClaimRiskScore, mapDocumentChunk, mapEvidencePassport, mapIntegrityReview, mapJournalComplianceIssue, mapJournalComplianceReview, mapProject, mapReproducibilityReview, mapReviewerRiskSimulation, mapSourceDocument } from "./mappers";
 
 type PersistenceActionResult<T = unknown> = {
   ok: boolean;
@@ -95,6 +96,17 @@ type ClaimRiskScoringActionInput = {
   integrityReview?: IntegrityReviewResult;
   reviewerRiskSimulation?: ReviewerRiskSimulationResult;
   aiDisclosure?: AiUseDisclosureRecord;
+};
+
+type ReproducibilityReviewActionInput = {
+  project: ManuscriptProject;
+  journalProfileId: string;
+  sections: ManuscriptSection[];
+  sourceDocuments: SourceDocument[];
+  evidenceItems: EvidenceItem[];
+  auditEvents: AuditLogEvent[];
+  evidencePassport?: EvidencePassport;
+  integrityReview?: IntegrityReviewResult;
 };
 
 async function requireSupabaseUser() {
@@ -843,6 +855,60 @@ export async function runClaimRiskScoringAction(input: ClaimRiskScoringActionInp
     mode: "supabase",
     data: data.map(mapClaimRiskScore),
     message: `Claim Risk Score generated for ${scores.length} evidence rows.`
+  };
+}
+
+export async function runReproducibilityReviewAction(input: ReproducibilityReviewActionInput): Promise<PersistenceActionResult<ReproducibilityReviewResult>> {
+  const journalProfile = journalProfiles.find((item) => item.id === input.journalProfileId) ?? journalProfiles[2];
+  const review = runMethodsReproducibilityReview({
+    projectId: input.project.id,
+    sections: input.sections,
+    sourceDocuments: input.sourceDocuments,
+    evidenceItems: input.evidenceItems,
+    researchFieldProfile: getResearchFieldProfile(input.project.researchField),
+    journalProfile,
+    auditEvents: input.auditEvents,
+    evidencePassport: input.evidencePassport,
+    integrityReview: input.integrityReview
+  });
+
+  const { supabase, userId, message } = await requireSupabaseUser();
+  if (!supabase || !userId) {
+    return { ok: true, mode: "mock", data: review, message: `Methods Reproducibility Checker generated locally. ${message}` };
+  }
+
+  const { data, error } = await supabase
+    .from("methods_reproducibility_reviews")
+    .insert({
+      id: review.id,
+      user_id: userId,
+      project_id: input.project.id,
+      review_type: review.reviewType,
+      status: review.status,
+      reproducibility_score: review.score,
+      score_explanation: review.scoreExplanation,
+      issues: review.issues,
+      checklist: review.checklist,
+      field_profile_checks: review.fieldProfileChecks,
+      severity_summary: review.severitySummary,
+      category_summary: review.categorySummary,
+      review
+    })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    return { ok: false, mode: "supabase", message: `Reproducibility review save failed: ${error?.message ?? "No row returned"}` };
+  }
+
+  await appendAuditLog(input.project.id, "reproducibility review generated", `Methods Reproducibility Checker generated with score ${review.score}/100 and ${review.issues.length} issues.`, userId);
+  revalidatePath(`/projects/${input.project.id}`);
+
+  return {
+    ok: true,
+    mode: "supabase",
+    data: mapReproducibilityReview(data),
+    message: `Methods Reproducibility Checker generated with score ${review.score}/100.`
   };
 }
 

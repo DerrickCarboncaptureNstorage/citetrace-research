@@ -1,4 +1,4 @@
-import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ClaimRiskCategory, ClaimRiskLevel, ClaimRiskScore, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidencePassportStatus, IntegrityCategory, IntegrityIssue, IntegrityReviewResult, IssueSeverity, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ManuscriptSection, ProjectStatus, RagRun, RagRunStatus, RetrievalSource, ReviewerRiskCategory, ReviewerRiskItem, ReviewerRiskSimulationResult, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ClaimRiskCategory, ClaimRiskLevel, ClaimRiskScore, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidencePassportStatus, IntegrityCategory, IntegrityIssue, IntegrityReviewResult, IssueSeverity, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ManuscriptSection, ProjectStatus, RagRun, RagRunStatus, ReproducibilityCategory, ReproducibilityChecklistItem, ReproducibilityIssue, ReproducibilityReviewResult, ReproducibilityStatus, RetrievalSource, ReviewerRiskCategory, ReviewerRiskItem, ReviewerRiskSimulationResult, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 
 type ProjectRow = {
   id: string;
@@ -202,6 +202,23 @@ type ClaimRiskScoreRow = {
   recommended_author_action?: string | null;
   author_verification_status?: string | null;
   linked_source_metadata?: Record<string, unknown> | null;
+  created_at: string;
+};
+
+type ReproducibilityReviewRow = {
+  id: string;
+  user_id?: string | null;
+  project_id: string;
+  review_type?: string | null;
+  status?: string | null;
+  reproducibility_score?: number | null;
+  score_explanation?: string | null;
+  issues?: unknown;
+  checklist?: unknown;
+  field_profile_checks?: unknown;
+  severity_summary?: Partial<Record<IssueSeverity, number>> | null;
+  category_summary?: Partial<Record<ReproducibilityCategory, number>> | null;
+  review?: Partial<ReproducibilityReviewResult> | null;
   created_at: string;
 };
 
@@ -542,12 +559,112 @@ export function mapReviewerRiskSimulation(row: ReviewerRiskSimulationRow): Revie
   };
 }
 
+export function mapReproducibilityReview(row: ReproducibilityReviewRow): ReproducibilityReviewResult {
+  const review = row.review ?? {};
+  const issues = Array.isArray(row.issues) ? row.issues.map(mapReproducibilityIssueFromJson) : review.issues ?? [];
+  const checklist = Array.isArray(row.checklist) ? row.checklist.map(mapReproducibilityChecklistFromJson) : review.checklist ?? [];
+  const fieldProfileChecks = Array.isArray(row.field_profile_checks) ? row.field_profile_checks.map(mapReproducibilityChecklistFromJson) : review.fieldProfileChecks ?? [];
+
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    userId: row.user_id ?? undefined,
+    reviewType: "MVP deterministic methods reproducibility review",
+    status: normalizeReproducibilityStatus(row.status ?? review.status),
+    score: row.reproducibility_score ?? Number(review.score ?? 0),
+    scoreExplanation: row.score_explanation ?? String(review.scoreExplanation ?? ""),
+    issues,
+    checklist,
+    fieldProfileChecks,
+    severitySummary: normalizeSeveritySummary(row.severity_summary ?? review.severitySummary),
+    categorySummary: normalizeReproducibilityCategorySummary(row.category_summary ?? review.categorySummary),
+    createdAt: row.created_at
+  };
+}
+
 function normalizeAiDisclosureStatus(value?: string | null): AiDisclosureStatus {
   if (value === "Not Started" || value === "Drafted" || value === "Needs Review" || value === "Approved") {
     return value;
   }
 
   return "Not Started";
+}
+
+function mapReproducibilityIssueFromJson(value: unknown): ReproducibilityIssue {
+  const row = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  return {
+    id: String(row.id ?? crypto.randomUUID()),
+    issueTitle: String(row.issueTitle ?? row.issue_title ?? "Reproducibility issue"),
+    category: normalizeReproducibilityCategory(typeof row.category === "string" ? row.category : undefined),
+    severity: normalizeSeverity(typeof row.severity === "string" ? row.severity : undefined),
+    explanation: String(row.explanation ?? ""),
+    evidenceBasis: String(row.evidenceBasis ?? row.evidence_basis ?? ""),
+    recommendedAuthorAction: String(row.recommendedAuthorAction ?? row.recommended_author_action ?? ""),
+    relatedManuscriptSection: typeof row.relatedManuscriptSection === "string" ? row.relatedManuscriptSection : typeof row.related_manuscript_section === "string" ? row.related_manuscript_section : undefined
+  };
+}
+
+function mapReproducibilityChecklistFromJson(value: unknown): ReproducibilityChecklistItem {
+  const row = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  return {
+    id: String(row.id ?? crypto.randomUUID()),
+    requirementName: String(row.requirementName ?? row.requirement_name ?? "Reproducibility requirement"),
+    category: normalizeReproducibilityCategory(typeof row.category === "string" ? row.category : undefined),
+    status: normalizeReproducibilityStatus(typeof row.status === "string" ? row.status : undefined),
+    severity: normalizeSeverity(typeof row.severity === "string" ? row.severity : undefined),
+    evidenceBasis: String(row.evidenceBasis ?? row.evidence_basis ?? ""),
+    recommendedAuthorAction: String(row.recommendedAuthorAction ?? row.recommended_author_action ?? ""),
+    relatedManuscriptSection: typeof row.relatedManuscriptSection === "string" ? row.relatedManuscriptSection : typeof row.related_manuscript_section === "string" ? row.related_manuscript_section : undefined
+  };
+}
+
+function normalizeReproducibilityStatus(value?: string | null): ReproducibilityStatus {
+  if (value === "Complete" || value === "Needs Review" || value === "Missing Critical Detail" || value === "Not Applicable") {
+    return value;
+  }
+
+  return "Needs Review";
+}
+
+function normalizeReproducibilityCategory(value?: string | null): ReproducibilityCategory {
+  if (
+    value === "Methods"
+    || value === "Data Sources"
+    || value === "Sample/Data Size"
+    || value === "Software/Tools"
+    || value === "Parameters/Settings"
+    || value === "Models/Assumptions"
+    || value === "Experimental Protocol"
+    || value === "Statistical Methods"
+    || value === "Code Availability"
+    || value === "Data Availability"
+    || value === "Uncertainty/Limitations"
+    || value === "Ethics/Approval"
+    || value === "Field Profile"
+  ) {
+    return value;
+  }
+
+  return "Methods";
+}
+
+function normalizeReproducibilityCategorySummary(value: unknown): Record<ReproducibilityCategory, number> {
+  const row = value && typeof value === "object" ? value as Partial<Record<ReproducibilityCategory, number>> : {};
+  return {
+    Methods: Number(row.Methods ?? 0),
+    "Data Sources": Number(row["Data Sources"] ?? 0),
+    "Sample/Data Size": Number(row["Sample/Data Size"] ?? 0),
+    "Software/Tools": Number(row["Software/Tools"] ?? 0),
+    "Parameters/Settings": Number(row["Parameters/Settings"] ?? 0),
+    "Models/Assumptions": Number(row["Models/Assumptions"] ?? 0),
+    "Experimental Protocol": Number(row["Experimental Protocol"] ?? 0),
+    "Statistical Methods": Number(row["Statistical Methods"] ?? 0),
+    "Code Availability": Number(row["Code Availability"] ?? 0),
+    "Data Availability": Number(row["Data Availability"] ?? 0),
+    "Uncertainty/Limitations": Number(row["Uncertainty/Limitations"] ?? 0),
+    "Ethics/Approval": Number(row["Ethics/Approval"] ?? 0),
+    "Field Profile": Number(row["Field Profile"] ?? 0)
+  };
 }
 
 function mapReviewerRiskFromJson(value: unknown): ReviewerRiskItem {

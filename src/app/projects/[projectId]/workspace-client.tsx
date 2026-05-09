@@ -32,7 +32,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Notice } from "@/components/ui/notice";
 import { formatDate } from "@/lib/utils";
-import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ClaimRiskLevel, ClaimRiskScore, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityCategory, IntegrityReviewResult, IssueSeverity, JournalComplianceReview, ManuscriptProject, RagPipelineStatus, ResearchIntegrityExportPack, ReviewerRiskCategory, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ClaimRiskLevel, ClaimRiskScore, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityCategory, IntegrityReviewResult, IssueSeverity, JournalComplianceReview, ManuscriptProject, RagPipelineStatus, ReproducibilityCategory, ReproducibilityReviewResult, ResearchIntegrityExportPack, ReviewerRiskCategory, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 import { runEvidenceAgent, proposalToEvidenceItem, validateEvidenceProposal } from "@/modules/agents/evidence-agent";
 import { runIntegrityAgentReview } from "@/modules/integrity/integrity-checker";
 import { defaultAiDisclosureAnswers, deriveAiDisclosureStatus, generateAiUseDisclosureStatement, getAiUseLabels } from "@/modules/disclosure/ai-disclosure";
@@ -42,9 +42,9 @@ import { getResearchFieldProfile } from "@/modules/fields/profiles";
 import { buildJournalChecklist } from "@/modules/journals/checklist";
 import { journalProfiles } from "@/modules/journals/profiles";
 import type { JournalProfile } from "@/modules/core/types";
-import { appendAuditLogAction, generateEmbeddingsForProjectAction, generateEmbeddingsForSourceAction, generateEvidencePassportAction, ingestSourceFileAction, runClaimRiskScoringAction, runIntegrityReviewAction, runJournalComplianceReviewAction, runRetrievalQueryAction, runReviewerRiskSimulationAction, saveAiDisclosureAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction, updateComplianceIssueStatusAction } from "@/modules/persistence/actions";
+import { appendAuditLogAction, generateEmbeddingsForProjectAction, generateEmbeddingsForSourceAction, generateEvidencePassportAction, ingestSourceFileAction, runClaimRiskScoringAction, runIntegrityReviewAction, runJournalComplianceReviewAction, runReproducibilityReviewAction, runRetrievalQueryAction, runReviewerRiskSimulationAction, saveAiDisclosureAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction, updateComplianceIssueStatusAction } from "@/modules/persistence/actions";
 
-const tabs = ["Overview", "Source Library", "RAG Pipeline", "Evidence Agent", "AI Disclosure", "Journal Compliance", "Journal Checklist", "Evidence Matrix", "Manuscript Sections", "Integrity Review", "Reviewer Risk", "Evidence Passport", "Export Pack", "Audit Log"] as const;
+const tabs = ["Overview", "Source Library", "RAG Pipeline", "Evidence Agent", "AI Disclosure", "Journal Compliance", "Journal Checklist", "Evidence Matrix", "Manuscript Sections", "Reproducibility", "Integrity Review", "Reviewer Risk", "Evidence Passport", "Export Pack", "Audit Log"] as const;
 type Tab = (typeof tabs)[number];
 
 const tabIcons: Record<Tab, React.ComponentType<{ className?: string }>> = {
@@ -57,6 +57,7 @@ const tabIcons: Record<Tab, React.ComponentType<{ className?: string }>> = {
   "Journal Checklist": ListChecks,
   "Evidence Matrix": TableProperties,
   "Manuscript Sections": FileText,
+  Reproducibility: ClipboardCheck,
   "Integrity Review": ShieldCheck,
   "Reviewer Risk": AlertTriangle,
   "Evidence Passport": FileArchive,
@@ -80,6 +81,7 @@ export function WorkspaceClient({
   initialReviewerRiskSimulation,
   initialEvidencePassport,
   initialClaimRiskScores,
+  initialReproducibilityReview,
   initialRagPipelineStatus,
   persistenceMode,
   persistenceNotice
@@ -97,6 +99,7 @@ export function WorkspaceClient({
   initialReviewerRiskSimulation?: ReviewerRiskSimulationResult;
   initialEvidencePassport?: EvidencePassport;
   initialClaimRiskScores: ClaimRiskScore[];
+  initialReproducibilityReview?: ReproducibilityReviewResult;
   initialRagPipelineStatus: RagPipelineStatus;
   persistenceMode: PersistenceMode;
   persistenceNotice?: string;
@@ -116,6 +119,7 @@ export function WorkspaceClient({
   const [aiDisclosure, setAiDisclosure] = useState<AiUseDisclosureRecord | undefined>(initialAiDisclosure);
   const [evidencePassport, setEvidencePassport] = useState<EvidencePassport | undefined>(initialEvidencePassport);
   const [claimRiskScores, setClaimRiskScores] = useState<ClaimRiskScore[]>(initialClaimRiskScores);
+  const [reproducibilityReview, setReproducibilityReview] = useState<ReproducibilityReviewResult | undefined>(initialReproducibilityReview);
   const [reviewerRiskSimulation, setReviewerRiskSimulation] = useState<ReviewerRiskSimulationResult | undefined>(initialReviewerRiskSimulation);
   const [exportPack, setExportPack] = useState<ResearchIntegrityExportPack | undefined>();
   const [integrityReview, setIntegrityReview] = useState<IntegrityReviewResult>(() => initialIntegrityReview ?? runIntegrityAgentReview({
@@ -405,6 +409,26 @@ export function WorkspaceClient({
     });
   };
 
+  const runReproducibilityReview = () => {
+    startTransition(async () => {
+      const result = await runReproducibilityReviewAction({
+        project,
+        journalProfileId: complianceProfileId,
+        sections,
+        sourceDocuments,
+        evidenceItems,
+        auditEvents,
+        evidencePassport,
+        integrityReview
+      });
+      setStatusMessage(result.message);
+      if (result.data) {
+        setReproducibilityReview(result.data);
+        addAudit("reproducibility review generated", `Methods Reproducibility Checker generated with score ${result.data.score}/100 and ${result.data.issues.length} issues.`, false);
+      }
+    });
+  };
+
   const previewExportPack = () => {
     const pack = generateResearchIntegrityExportPack({
       project,
@@ -489,6 +513,7 @@ export function WorkspaceClient({
         {activeTab === "Journal Checklist" ? <JournalChecklist items={checklistItems} /> : null}
         {activeTab === "Evidence Matrix" ? <EvidenceMatrix items={evidenceItems} claimRiskScores={claimRiskScores} setItems={setEvidenceItems} onAudit={addAudit} onSave={saveEvidence} onScoreClaims={runClaimRiskScoring} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
         {activeTab === "Manuscript Sections" ? <SectionEditor sections={sections} setSections={setSections} onAudit={addAudit} onSave={saveSections} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
+        {activeTab === "Reproducibility" ? <ReproducibilityPanel review={reproducibilityReview} fieldProfile={getResearchFieldProfile(project.researchField)} onRun={runReproducibilityReview} isPending={isPending} /> : null}
         {activeTab === "Integrity Review" ? <IntegrityReview review={integrityReview} onRun={runIntegrityReview} isPending={isPending} /> : null}
         {activeTab === "Reviewer Risk" ? <ReviewerRiskPanel review={reviewerRiskSimulation} onRun={runReviewerRisk} isPending={isPending} /> : null}
         {activeTab === "Evidence Passport" ? <EvidencePassportPanel passport={evidencePassport} claimRiskScores={claimRiskScores} onGenerate={generatePassport} isPending={isPending} /> : null}
@@ -1811,6 +1836,199 @@ function SectionEditor({
           </CardBody>
         </Card>
       ))}
+    </div>
+  );
+}
+
+function ReproducibilityPanel({ review, fieldProfile, onRun, isPending }: { review?: ReproducibilityReviewResult; fieldProfile: ReturnType<typeof getResearchFieldProfile>; onRun: () => void; isPending: boolean }) {
+  const [severityFilter, setSeverityFilter] = useState<IssueSeverity | "All">("All");
+  const [categoryFilter, setCategoryFilter] = useState<ReproducibilityCategory | "All">("All");
+  const categories: Array<ReproducibilityCategory | "All"> = ["All", "Methods", "Data Sources", "Sample/Data Size", "Software/Tools", "Parameters/Settings", "Models/Assumptions", "Experimental Protocol", "Statistical Methods", "Code Availability", "Data Availability", "Uncertainty/Limitations", "Ethics/Approval", "Field Profile"];
+  const issues = review?.issues.filter((issue) => (
+    (severityFilter === "All" || issue.severity === severityFilter)
+    && (categoryFilter === "All" || issue.category === categoryFilter)
+  )) ?? [];
+  const missingDetails = review?.checklist.filter((item) => item.status === "Missing Critical Detail" || item.status === "Needs Review") ?? [];
+
+  return (
+    <div className="grid gap-5">
+      <Notice title="Author judgement required" tone="warning">
+        This is deterministic reproducibility guidance, not peer-review prediction, a guarantee of reproducibility, or a publication guarantee.
+      </Notice>
+
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h2 className="flex items-center gap-2 text-xl font-semibold"><ClipboardCheck className="h-5 w-5 text-mineral" /> Methods Reproducibility Checker</h2>
+              <p className="mt-1 text-sm text-slate-600">Rule-based review of methods, data sources, software/tools, parameters, assumptions, protocols, statistics, availability statements, ethics, and field-profile notes.</p>
+            </div>
+            <Button type="button" onClick={onRun} disabled={isPending} className="w-full sm:w-auto">
+              <ClipboardCheck className="h-4 w-4" />
+              {isPending ? "Checking..." : "Run reproducibility review"}
+            </Button>
+          </div>
+        </CardHeader>
+        <CardBody>
+          {review ? (
+            <div className="grid gap-4 lg:grid-cols-[220px_1fr]">
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-5 text-center">
+                <p className="text-sm font-medium text-slate-500">Reproducibility score</p>
+                <p className={`mt-3 text-5xl font-semibold ${review.score < 50 ? "text-red-700" : review.score < 80 ? "text-amber-700" : "text-emerald-700"}`}>{review.score}</p>
+                <p className="mt-1 text-sm text-slate-500">out of 100</p>
+                <Badge tone={review.status === "Complete" ? "good" : review.status === "Missing Critical Detail" ? "danger" : review.status === "Needs Review" ? "warn" : "neutral"} className="mt-4">{review.status}</Badge>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-white p-5">
+                <h3 className="font-semibold text-ink">Score explanation</h3>
+                <p className="mt-2 text-sm leading-6 text-slate-600">{review.scoreExplanation}</p>
+                <p className="mt-3 text-xs text-slate-500">Last run {formatDate(review.createdAt)}</p>
+              </div>
+            </div>
+          ) : (
+            <EmptyState title="No reproducibility review yet" description="Run the checker after adding methods, data availability, source library records, evidence rows, and integrity review results." />
+          )}
+
+          <div className="mt-5 grid gap-3 sm:grid-cols-4">
+            <SeverityMetric label="Critical" value={review?.severitySummary.Critical ?? 0} tone="danger" />
+            <SeverityMetric label="High" value={review?.severitySummary.High ?? 0} tone="danger" />
+            <SeverityMetric label="Medium" value={review?.severitySummary.Medium ?? 0} tone="warn" />
+            <SeverityMetric label="Low" value={review?.severitySummary.Low ?? 0} tone="neutral" />
+          </div>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Missing-details checklist</h2>
+          <p className="mt-1 text-sm text-slate-600">Checklist items are deterministic signals from existing project data. Not Applicable means the MVP did not detect that requirement as field-relevant.</p>
+        </CardHeader>
+        <CardBody>
+          {review ? (
+            <div className="overflow-x-auto">
+              <table className="min-w-full text-left text-sm">
+                <thead className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="py-2 pr-4">Requirement</th>
+                    <th className="py-2 pr-4">Status</th>
+                    <th className="py-2 pr-4">Severity</th>
+                    <th className="py-2 pr-4">Evidence basis</th>
+                    <th className="py-2">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {review.checklist.map((item) => (
+                    <tr key={item.id} className="border-b border-slate-100 align-top">
+                      <td className="py-3 pr-4 font-medium text-ink">{item.requirementName}</td>
+                      <td className="py-3 pr-4"><Badge tone={reproStatusTone(item.status)}>{item.status}</Badge></td>
+                      <td className="py-3 pr-4"><Badge tone={item.severity === "Critical" || item.severity === "High" ? "danger" : item.severity === "Medium" ? "warn" : "neutral"}>{item.severity}</Badge></td>
+                      <td className="py-3 pr-4 text-slate-600">{item.evidenceBasis}</td>
+                      <td className="py-3 text-slate-600">{item.recommendedAuthorAction}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <EmptyState title="No checklist yet" description="Run the reproducibility review to create deterministic checklist results." />
+          )}
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Field-profile-specific checks</h2>
+          <p className="mt-1 text-sm text-slate-600">Current field profile: {fieldProfile.name}. These checks come from structured profile notes, not invented field rules.</p>
+        </CardHeader>
+        <CardBody>
+          {review ? (
+            <div className="grid gap-3">
+              {review.fieldProfileChecks.map((item) => (
+                <div key={item.id} className="rounded-md border border-slate-200 bg-slate-50 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-semibold text-ink">{item.requirementName}</h3>
+                    <Badge tone={reproStatusTone(item.status)}>{item.status}</Badge>
+                  </div>
+                  <p className="mt-2 text-sm text-slate-600">{item.evidenceBasis}</p>
+                  <p className="mt-2 text-sm font-medium text-ink">{item.recommendedAuthorAction}</p>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="grid gap-2">
+              {fieldProfile.reproducibilityChecks.map((check) => <Badge key={check} tone="info" className="w-fit">{check}</Badge>)}
+            </div>
+          )}
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Issue filters</h2>
+        </CardHeader>
+        <CardBody>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Severity">
+              <select className={inputClass} value={severityFilter} onChange={(event) => setSeverityFilter(event.target.value as IssueSeverity | "All")}>
+                {["All", "Critical", "High", "Medium", "Low"].map((value) => <option key={value}>{value}</option>)}
+              </select>
+            </Field>
+            <Field label="Category">
+              <select className={inputClass} value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value as ReproducibilityCategory | "All")}>
+                {categories.map((value) => <option key={value}>{value}</option>)}
+              </select>
+            </Field>
+          </div>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Recommended author actions</h2>
+          <p className="mt-1 text-sm text-slate-600">Actions are based only on missing or review-needed reproducibility details.</p>
+        </CardHeader>
+        <CardBody>
+          {missingDetails.length > 0 ? (
+            <ol className="grid list-decimal gap-2 pl-5 text-sm leading-6 text-slate-700">
+              {missingDetails.slice(0, 12).map((item) => <li key={`action-${item.id}`}>{item.recommendedAuthorAction}</li>)}
+            </ol>
+          ) : (
+            <EmptyState title="No recommended actions yet" description={review ? "No missing details matched the current deterministic review." : "Run the reproducibility review to generate action guidance."} />
+          )}
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Reproducibility issues</h2>
+        </CardHeader>
+        <CardBody>
+          {issues.length === 0 ? (
+            <EmptyState title="No matching reproducibility issues" description={review ? "Adjust filters or rerun after project updates." : "Run the checker to create deterministic reproducibility issues."} />
+          ) : (
+            <div className="grid gap-3">
+              {issues.map((issue) => (
+                <div key={issue.id} className="rounded-md border border-slate-200 p-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                      <h3 className="font-semibold text-ink">{issue.issueTitle}</h3>
+                      <p className="mt-1 text-sm leading-6 text-slate-600">{issue.explanation}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-2 sm:justify-end">
+                      <Badge tone={issue.severity === "Critical" || issue.severity === "High" ? "danger" : issue.severity === "Medium" ? "warn" : "neutral"}>{issue.severity}</Badge>
+                      <Badge tone="info">{issue.category}</Badge>
+                    </div>
+                  </div>
+                  <div className="mt-3 grid gap-3 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
+                    <div><strong className="text-ink">Evidence basis:</strong> {issue.evidenceBasis}</div>
+                    <div><strong className="text-ink">Recommended author action:</strong> {issue.recommendedAuthorAction}</div>
+                    {issue.relatedManuscriptSection ? <div><strong className="text-ink">Related section:</strong> {issue.relatedManuscriptSection}</div> : null}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardBody>
+      </Card>
     </div>
   );
 }
