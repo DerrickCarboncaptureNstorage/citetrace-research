@@ -22,12 +22,12 @@ export default function HomePage() {
         <section className="bg-white">
           <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-[1.05fr_0.95fr] lg:items-center">
             <div>
-              <Badge tone="info">Evidence-backed, journal-compliant manuscripts for every research field</Badge>
+              <Badge tone="info">Research integrity, evidence traceability, and journal compliance in one manuscript workspace</Badge>
               <h1 className="mt-6 max-w-4xl text-4xl font-semibold leading-tight tracking-normal text-ink sm:text-5xl md:text-6xl">
-                CiteTrace Research
+                ScholaSeal
               </h1>
               <p className="mt-6 max-w-2xl text-lg leading-8 text-slate-700">
-                An evidence-traceable, journal-specific research integrity and manuscript preparation platform for researchers across all disciplines.
+                Research integrity, evidence traceability, and journal compliance in one manuscript workspace.
               </p>
               <div className="mt-8 flex flex-col gap-3 sm:flex-row">
                 <ButtonLink href="/dashboard" className="w-full sm:w-auto">
@@ -98,7 +98,7 @@ export default function HomePage() {
               <h2 className="mt-4 text-2xl font-semibold">Built for research across disciplines</h2>
             </div>
             <p className="text-base leading-8 text-slate-700">
-              CiteTrace supports field-aware workflows for STEM, medicine, social sciences, humanities, business, engineering, environmental research, computer science, and earth sciences. CCUS, geoscience, and energy-transition projects remain strong examples, but the platform is not limited to those fields. The MVP does not invent sources, citations, DOIs, datasets, journal rules, or claims.
+              ScholaSeal supports field-aware workflows for STEM, medicine, social sciences, humanities, business, engineering, environmental research, computer science, and earth sciences. CCUS, geoscience, and energy-transition projects remain strong examples, but the platform is not limited to those fields. The MVP does not invent sources, citations, DOIs, datasets, journal rules, or claims.
             </p>
           </div>
           <div className="mt-8">
@@ -108,7 +108,7 @@ export default function HomePage() {
             </div>
           </div>
           <Notice title="Responsible AI boundary" tone="safety" className="mt-6">
-            CiteTrace supports research writing workflows, but authors remain responsible for source verification, disclosure, journal compliance, and final submission decisions.
+            ScholaSeal supports research writing workflows, but authors remain responsible for source verification, disclosure, journal compliance, and final submission decisions.
           </Notice>
         </section>
       </main>

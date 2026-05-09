@@ -81,7 +81,7 @@ async function requireSupabaseUser() {
     return {
       supabase,
       userId: null,
-      message: "Please sign in to save CiteTrace projects and evidence to Supabase."
+      message: "Please sign in to save ScholaSeal projects and evidence to Supabase."
     };
   }
 
@@ -146,7 +146,7 @@ export async function createProjectAction(input: NewProjectInput): Promise<Persi
     project_id: project.id,
     action: "project created",
     actor: "Author",
-    details: "Project created from CiteTrace MVP form.",
+    details: "Project created from ScholaSeal MVP form.",
     payload: { source: "new_project_form" }
   });
 

@@ -44,7 +44,7 @@ export interface ChunkingService {
   chunkText(input: ChunkingInput): Promise<IngestionResult<DocumentChunk[]>>;
 }
 
-const pdfNotConfiguredMessage = "PDF extraction not configured yet. The file can be registered and uploaded, but CiteTrace will not fake PDF text extraction.";
+const pdfNotConfiguredMessage = "PDF extraction not configured yet. The file can be registered and uploaded, but ScholaSeal will not fake PDF text extraction.";
 
 export class MvpTextExtractionService implements TextExtractionService {
   async extractText(input: TextExtractionInput): Promise<IngestionResult<ExtractedText>> {

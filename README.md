@@ -1,8 +1,8 @@
-# CiteTrace Research
+# ScholaSeal
 
-CiteTrace Research is a standalone SaaS MVP for evidence-traceable, journal-specific research integrity and manuscript preparation workflows for researchers across all disciplines.
+ScholaSeal is a standalone SaaS MVP for evidence-traceable, journal-specific research integrity and manuscript preparation workflows for researchers across all disciplines.
 
-Positioning: **Evidence-backed, journal-compliant manuscripts for every research field.**
+Positioning: **Research integrity, evidence traceability, and journal compliance in one manuscript workspace.**
 
 This is not an academic cheating tool, AI detector bypass tool, or automated paper submission system. The product emphasizes author responsibility, citation traceability, source verification, disclosure, and journal compliance.
 
@@ -164,7 +164,7 @@ Phase 7 connects stored chunks to the embedding and retrieval foundation:
 - visible source-grounded context packet generated from retrieval results
 - audit log events and `rag_runs` records for embedding and retrieval attempts
 
-Retrieval results are not manuscript claims. CiteTrace does not generate manuscript text, source claims, citations, DOIs, papers, or research conclusions in this phase.
+Retrieval results are not manuscript claims. ScholaSeal does not generate manuscript text, source claims, citations, DOIs, papers, or research conclusions in this phase.
 
 ## Evidence Agent And Claim-To-Source Review
 
@@ -192,7 +192,7 @@ Phase 9 adds a deterministic Journal Compliance Agent:
 - supports demo fallback when Supabase is not configured
 - records audit events for review runs, issue creation, issue resolution, and compliance review profile changes
 
-The agent uses only the existing CiteTrace starter journal profiles. It does not invent journal rules, citations, DOIs, papers, sources, or research content.
+The agent uses only the existing ScholaSeal starter journal profiles. It does not invent journal rules, citations, DOIs, papers, sources, or research content.
 
 ## Integrity Agent Upgrade
 
@@ -223,7 +223,7 @@ Evidence Passport scores are deterministic traceability indicators only. They ar
 
 ## Research Field Profiles
 
-CiteTrace is designed for researchers across disciplines, including STEM, medicine, social sciences, humanities, business, engineering, environmental research, computer science, and earth sciences. CCUS, geoscience, and energy-transition projects remain useful examples, but the product is not limited to those domains.
+ScholaSeal is designed for researchers across disciplines, including STEM, medicine, social sciences, humanities, business, engineering, environmental research, computer science, and earth sciences. CCUS, geoscience, and energy-transition projects remain useful examples, but the product is not limited to those domains.
 
 The MVP includes starter field profiles for:
 
@@ -301,7 +301,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - AI-assisted draft support, not authorship replacement.
 - Every claim should be checked against its source.
 - Do not submit without human review and journal-specific disclosure.
-- CiteTrace does not guarantee publication or peer-review acceptance.
+- ScholaSeal does not guarantee publication or peer-review acceptance.
 
 ## Future Roadmap
 

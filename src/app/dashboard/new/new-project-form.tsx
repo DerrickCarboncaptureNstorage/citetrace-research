@@ -38,7 +38,7 @@ export function NewProjectForm() {
     <Card>
       <CardBody>
         <Notice title="Author-owned project shell" tone="safety" className="mb-6">
-          CiteTrace will not generate sources or research claims here. Use this form to define the manuscript workspace that authors will later verify.
+          ScholaSeal will not generate sources or research claims here. Use this form to define the manuscript workspace that authors will later verify.
         </Notice>
         {created ? (
           <div className="rounded-md border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">

@@ -12,7 +12,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
     <AppShell>
       <main className="mx-auto max-w-xl px-4 py-10 sm:px-6">
         <Badge tone="info">Research workspace access</Badge>
-        <h1 className="mt-3 text-3xl font-semibold text-ink">Sign in to CiteTrace</h1>
+        <h1 className="mt-3 text-3xl font-semibold text-ink">Sign in to ScholaSeal</h1>
         <p className="mt-2 text-sm leading-6 text-slate-600">
           Sign in to save projects, evidence rows, manuscript sections, and audit events under your Supabase user.
         </p>

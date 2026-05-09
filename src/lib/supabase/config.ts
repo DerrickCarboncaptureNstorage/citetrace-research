@@ -5,7 +5,7 @@ export function isSupabaseConfigured() {
 export function getSupabaseStorageKey() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   if (!url) {
-    return "sb-citetrace-auth-token";
+    return "sb-scholaseal-auth-token";
   }
 
   try {
@@ -13,6 +13,6 @@ export function getSupabaseStorageKey() {
     const projectRef = host.split(".")[0];
     return `sb-${projectRef}-auth-token`;
   } catch {
-    return "sb-citetrace-auth-token";
+    return "sb-scholaseal-auth-token";
   }
 }

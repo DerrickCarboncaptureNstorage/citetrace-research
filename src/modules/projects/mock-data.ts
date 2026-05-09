@@ -82,14 +82,14 @@ export const mockAuditEvents: AuditLogEvent[] = [
   {
     id: "audit-2",
     action: "journal checklist updated",
-    actor: "CiteTrace MVP",
+    actor: "ScholaSeal MVP",
     details: "Checklist generated from structured journal profile.",
     createdAt: "2026-05-01T10:02:00.000Z"
   },
   {
     id: "audit-3",
     action: "integrity review run",
-    actor: "CiteTrace MVP",
+    actor: "ScholaSeal MVP",
     details: "Deterministic review flagged missing author-reviewed content.",
     createdAt: now
   }

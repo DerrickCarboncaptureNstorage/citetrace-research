@@ -533,7 +533,7 @@ function SourceLibrary({
   return (
     <div className="grid gap-5">
       <Notice title="Author verification required" tone="warning">
-        Uploaded text, CSV, and notes can be extracted and chunked for retrieval preparation. PDF extraction is intentionally gated until a reliable parser is configured; CiteTrace will not fake extracted PDF text.
+        Uploaded text, CSV, and notes can be extracted and chunked for retrieval preparation. PDF extraction is intentionally gated until a reliable parser is configured; ScholaSeal will not fake extracted PDF text.
       </Notice>
 
       <Card>
@@ -641,7 +641,7 @@ function SourceLibrary({
       </Card>
 
       {sources.length === 0 ? (
-        <EmptyState title="No source metadata yet" description="Add author-verified source metadata manually. CiteTrace will not create source records on your behalf." />
+        <EmptyState title="No source metadata yet" description="Add author-verified source metadata manually. ScholaSeal will not create source records on your behalf." />
       ) : (
         <div className="grid gap-4">
           {sources.map((source) => (
@@ -782,7 +782,7 @@ function RagPipelinePanel({
   return (
     <div className="grid gap-5">
       <Notice title="LLM generation not enabled yet" tone="warning">
-        Retrieval results are not manuscript claims. CiteTrace does not generate manuscript text, citations, or narrative conclusions from RAG in Phase 7.
+        Retrieval results are not manuscript claims. ScholaSeal does not generate manuscript text, citations, or narrative conclusions from RAG in Phase 7.
       </Notice>
 
       <div className="grid gap-4 md:grid-cols-4">
@@ -1189,7 +1189,7 @@ function JournalCompliancePanel({
   return (
     <div className="grid gap-5">
       <Notice title="Journal rules must be verified by the author" tone="safety">
-        This deterministic review uses only CiteTrace starter journal profiles. It does not invent journal rules and does not replace checking the current author instructions.
+        This deterministic review uses only ScholaSeal starter journal profiles. It does not invent journal rules and does not replace checking the current author instructions.
       </Notice>
 
       <Card>
@@ -1791,7 +1791,7 @@ function AuditLog({ events }: { events: AuditLogEvent[] }) {
     <Card>
       <CardHeader>
         <h2 className="text-xl font-semibold">Audit log</h2>
-        <p className="mt-1 text-sm text-slate-600">MVP local events that show the kind of accountability trail CiteTrace will persist later.</p>
+        <p className="mt-1 text-sm text-slate-600">MVP local events that show the kind of accountability trail ScholaSeal will persist later.</p>
       </CardHeader>
       <CardBody>
         {events.length === 0 ? (

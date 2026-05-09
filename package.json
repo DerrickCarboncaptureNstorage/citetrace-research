@@ -1,8 +1,8 @@
 {
-  "name": "citetrace-research",
+  "name": "scholaseal",
   "version": "0.1.0",
   "private": true,
-  "description": "Evidence-traceable, journal-specific research manuscript co-pilot for researchers.",
+  "description": "Research integrity, evidence traceability, and journal compliance in one manuscript workspace.",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

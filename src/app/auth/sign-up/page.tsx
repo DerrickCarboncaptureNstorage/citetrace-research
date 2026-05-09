@@ -12,7 +12,7 @@ export default async function SignUpPage({ searchParams }: { searchParams: Promi
     <AppShell>
       <main className="mx-auto max-w-xl px-4 py-10 sm:px-6">
         <Badge tone="info">Create researcher workspace</Badge>
-        <h1 className="mt-3 text-3xl font-semibold text-ink">Create your CiteTrace account</h1>
+        <h1 className="mt-3 text-3xl font-semibold text-ink">Create your ScholaSeal account</h1>
         <p className="mt-2 text-sm leading-6 text-slate-600">
           Use a real account to keep manuscript projects and evidence scoped to your authenticated Supabase user.
         </p>

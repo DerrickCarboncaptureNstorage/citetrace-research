@@ -10,7 +10,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
           <Link href="/" className="flex items-center gap-3 font-semibold text-ink">
             <BookOpenCheck className="h-6 w-6 text-mineral" />
-            CiteTrace Research
+            ScholaSeal
           </Link>
           <nav className="order-3 flex w-full items-center gap-4 overflow-x-auto text-sm text-slate-600 md:order-none md:w-auto md:gap-6">
             <Link href="/dashboard">Dashboard</Link>
