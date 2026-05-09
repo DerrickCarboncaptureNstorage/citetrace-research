@@ -15,6 +15,7 @@ export type RagRunStatus = "Not configured" | "Queued" | "Running" | "Completed"
 export type EmbeddingStatus = "Not started" | "Pending" | "Embedded" | "Failed" | "Needs Review";
 export type EvidencePassportStatus = "Complete" | "Needs Review" | "High Risk" | "Missing Evidence";
 export type EvidencePassportAudience = "Supervisor review" | "Co-author review" | "Journal preparation" | "Research integrity audit";
+export type AiDisclosureStatus = "Not Started" | "Drafted" | "Needs Review" | "Approved";
 
 export type JournalProfile = {
   id: string;
@@ -188,6 +189,30 @@ export type JournalComplianceReview = {
   issues: JournalComplianceIssue[];
 };
 
+export type AiDisclosureAnswers = {
+  literatureSearch: boolean;
+  sourceSummarisation: boolean;
+  evidenceExtraction: boolean;
+  manuscriptDrafting: boolean;
+  languageEditing: boolean;
+  dataAnalysis: boolean;
+  figuresTables: boolean;
+  humanReviewCompleted: boolean;
+  outputsVerifiedByAuthor: boolean;
+};
+
+export type AiUseDisclosureRecord = {
+  id: string;
+  projectId: string;
+  userId?: string;
+  status: AiDisclosureStatus;
+  answers: AiDisclosureAnswers;
+  draftStatement: string;
+  warnings: string[];
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type SourceDocument = {
   id: string;
   projectId?: string;
@@ -316,6 +341,12 @@ export type EvidencePassport = {
     status: ComplianceStatus | "Not Run";
     issueCount: number;
     unresolvedIssueCount: number;
+  };
+  aiDisclosureSummary: {
+    status: AiDisclosureStatus | "Not Run";
+    usedFor: string[];
+    humanReviewCompleted: boolean;
+    outputsVerifiedByAuthor: boolean;
   };
   integritySummary: {
     score?: number;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ManuscriptSection } from "@/modules/core/types";
+import type { AiUseDisclosureRecord, ManuscriptSection } from "@/modules/core/types";
 import { getJournalProfile } from "@/modules/journals/profiles";
 import { runJournalComplianceAgent } from "./journal-compliance-agent";
 
@@ -14,6 +14,29 @@ function section(name: string, draftText = ""): ManuscriptSection {
     unsupportedClaimCount: 0,
     authorReviewStatus: draftText ? "Needs Review" : "Not started",
     lastUpdated: now
+  };
+}
+
+function approvedDisclosure(): AiUseDisclosureRecord {
+  return {
+    id: "disclosure-1",
+    projectId: "project-1",
+    status: "Approved",
+    answers: {
+      literatureSearch: false,
+      sourceSummarisation: true,
+      evidenceExtraction: true,
+      manuscriptDrafting: false,
+      languageEditing: true,
+      dataAnalysis: false,
+      figuresTables: false,
+      humanReviewCompleted: true,
+      outputsVerifiedByAuthor: true
+    },
+    draftStatement: "Author-reviewed AI-use disclosure.",
+    warnings: [],
+    createdAt: now,
+    updatedAt: now
   };
 }
 
@@ -67,5 +90,19 @@ describe("Journal Compliance Agent", () => {
     const ethics = result.data?.issues.find((issue) => issue.requirementKey === "ethics");
     expect(aiUse?.status).toBe("Needs Review");
     expect(ethics?.status).toBe("Needs Review");
+  });
+
+  it("links approved AI disclosure records to the AI-use compliance issue", () => {
+    const result = runJournalComplianceAgent({
+      projectId: "project-1",
+      profile: getJournalProfile("elsevier-style"),
+      sections: [],
+      aiDisclosure: approvedDisclosure()
+    });
+
+    const aiUse = result.data?.issues.find((issue) => issue.requirementKey === "ai-use-disclosure");
+    expect(aiUse?.status).toBe("Complete");
+    expect(aiUse?.resolved).toBe(true);
+    expect(aiUse?.recommendedAction).toContain("current AI-use disclosure instructions");
   });
 });

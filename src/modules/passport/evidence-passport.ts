@@ -1,5 +1,6 @@
 import type {
   AuditLogEvent,
+  AiUseDisclosureRecord,
   DocumentChunk,
   EvidenceItem,
   EvidencePassport,
@@ -28,6 +29,7 @@ export type EvidencePassportInput = {
   contextPacket?: SourceGroundedContextPacket | null;
   evidenceProposals?: EvidenceProposal[];
   complianceReview?: JournalComplianceReview;
+  aiDisclosure?: AiUseDisclosureRecord;
   integrityReview?: IntegrityReviewResult;
   auditEvents: AuditLogEvent[];
   exportAudience?: EvidencePassportAudience;
@@ -80,6 +82,12 @@ export function generateEvidencePassport(input: EvidencePassportInput): Evidence
       status: input.complianceReview?.status ?? "Not Run",
       issueCount: input.complianceReview?.issueCount ?? 0,
       unresolvedIssueCount: input.complianceReview?.issues.filter((issue) => issue.status === "Missing" || issue.status === "Needs Review").length ?? 0
+    },
+    aiDisclosureSummary: {
+      status: input.aiDisclosure?.status ?? "Not Run",
+      usedFor: input.aiDisclosure ? getAiUseLabels(input.aiDisclosure) : [],
+      humanReviewCompleted: input.aiDisclosure?.answers.humanReviewCompleted ?? false,
+      outputsVerifiedByAuthor: input.aiDisclosure?.answers.outputsVerifiedByAuthor ?? false
     },
     integritySummary: {
       score: input.integrityReview?.score,
@@ -147,11 +155,28 @@ function buildWarnings(input: EvidencePassportInput, evidenceRows: EvidencePassp
   if (evidenceRows.some((row) => !row.authorVerified)) warnings.push("One or more evidence rows still require author verification.");
   if (input.sourceDocuments.length === 0) warnings.push("No source library records are available.");
   if (!input.complianceReview) warnings.push("Journal compliance review has not been run.");
+  if (!input.aiDisclosure) warnings.push("AI-use disclosure questionnaire has not been completed.");
+  if (input.aiDisclosure && input.aiDisclosure.status !== "Approved") warnings.push("AI-use disclosure is not approved for submission.");
+  if (input.aiDisclosure && getAiUseLabels(input.aiDisclosure).length > 0 && !input.aiDisclosure.answers.outputsVerifiedByAuthor) warnings.push("AI-generated outputs are not marked as fully author verified.");
   if (!input.integrityReview) warnings.push("Integrity review has not been run.");
   if ((input.integrityReview?.issues.filter((issue) => issue.severity === "Critical" || issue.severity === "High").length ?? 0) > 0) warnings.push("Critical or high integrity issues remain unresolved.");
   if (scores.journalComplianceCompleteness < 100) warnings.push("Journal compliance completeness is below 100%.");
 
   return Array.from(new Set(warnings));
+}
+
+function getAiUseLabels(disclosure: AiUseDisclosureRecord) {
+  const labels: Array<[keyof AiUseDisclosureRecord["answers"], string]> = [
+    ["literatureSearch", "literature search"],
+    ["sourceSummarisation", "source summarisation"],
+    ["evidenceExtraction", "evidence extraction"],
+    ["manuscriptDrafting", "manuscript drafting"],
+    ["languageEditing", "language editing"],
+    ["dataAnalysis", "data analysis"],
+    ["figuresTables", "figures/tables"]
+  ];
+
+  return labels.filter(([key]) => disclosure.answers[key]).map(([, label]) => label);
 }
 
 function derivePassportStatus(input: EvidencePassportInput, scores: EvidencePassportScores, warnings: string[]): EvidencePassportStatus {

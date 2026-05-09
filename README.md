@@ -75,6 +75,7 @@ supabase/migrations/0007_embedding_generation_retrieval_runs.sql
 supabase/migrations/0008_journal_compliance_reviews.sql
 supabase/migrations/0009_integrity_agent_upgrade.sql
 supabase/migrations/0010_evidence_passports.sql
+supabase/migrations/0011_ai_use_disclosures.sql
 ```
 
 The schema is RLS-ready. User-owned tables include `user_id` fields and policies that scope access to `auth.uid()`.
@@ -99,6 +100,7 @@ RLS assumptions:
 - `document_chunks.user_id = auth.uid()`
 - `rag_runs.user_id = auth.uid()`
 - `evidence_passports.user_id = auth.uid()`
+- `ai_use_disclosures.user_id = auth.uid()`
 - project route handlers and server actions always use the authenticated user from the Supabase session
 
 ## Source Library And RAG Foundation
@@ -221,6 +223,20 @@ Phase 11 adds an Evidence Passport for each manuscript project:
 
 Evidence Passport scores are deterministic traceability indicators only. They are not peer-review predictions, acceptance estimates, publication guarantees, or substitutes for author/source/journal verification.
 
+## AI-Use Disclosure Engine
+
+Phase 12 adds a structured AI-use disclosure workflow:
+
+- AI Disclosure workspace tab with a questionnaire for literature search, source summarisation, evidence extraction, manuscript drafting, language editing, data analysis, figures/tables, human review, and author verification
+- draft disclosure statement generated only from user-selected answers
+- disclosure status values: Not Started, Drafted, Needs Review, and Approved
+- Responsible AI warnings that require author review, current journal-policy review, and author responsibility
+- Supabase persistence through `ai_use_disclosures` when authenticated, with safe demo fallback when Supabase is not configured
+- audit events for questionnaire completion, draft generation, approval, and updates
+- linkage into the Journal Compliance Agent and Evidence Passport summary
+
+The engine does not infer journal-specific legal requirements, generate manuscript sections, invent citations, or create research claims.
+
 ## Research Field Profiles
 
 ScholaSeal is designed for researchers across disciplines, including STEM, medicine, social sciences, humanities, business, engineering, environmental research, computer science, and earth sciences. CCUS, geoscience, and energy-transition projects remain useful examples, but the product is not limited to those domains.
@@ -250,6 +266,7 @@ src/modules/core            Shared product/domain types
 src/modules/integrity       Deterministic MVP integrity checker
 src/modules/journals        Journal profile data and checklist builder
 src/modules/fields          Research field profile data
+src/modules/disclosure      AI-use disclosure questionnaire and statement generation
 src/modules/passport        Evidence Passport generation logic
 src/modules/persistence     Typed Supabase repositories, mappers, and server actions
 src/modules/projects        Mock fallback project data and form schemas
@@ -265,7 +282,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Dashboard with Supabase-backed project loading and demo fallback
 - Validated new project form with research field profile selection and authenticated Supabase persistence
 - Journal profile templates for Elsevier-style, Springer Nature-style, and generic academic journals
-- Project workspace with Overview, Source Library, RAG Pipeline, Evidence Agent, Journal Compliance, Journal Checklist, Evidence Matrix, Manuscript Sections, Integrity Review, Evidence Passport, and Audit Log
+- Project workspace with Overview, Source Library, RAG Pipeline, Evidence Agent, AI Disclosure, Journal Compliance, Journal Checklist, Evidence Matrix, Manuscript Sections, Integrity Review, Evidence Passport, and Audit Log
 - Editable evidence matrix with authenticated Supabase save action and local fallback when env vars are absent
 - Editable section-based manuscript editor with authenticated Supabase save action and local fallback when env vars are absent
 - Source Library tab with manual source metadata, real text/CSV/Markdown ingestion, PDF registration boundary, and chunk viewer
@@ -273,6 +290,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Batch embedding and retrieval query workflow with visible source-grounded context packets
 - Evidence Agent review workflow that converts retrieved excerpts into draft, unverified evidence proposals
 - Journal Compliance Agent workflow with deterministic profile-based findings and Supabase persistence
+- AI-Use Disclosure Engine with structured questionnaire, draft statement generation, approval status, compliance linkage, and Supabase persistence
 - Integrity Agent review with deterministic score, categorized findings, filters, and Supabase persistence
 - Evidence Passport panel with claim-to-source traceability, deterministic audit indicators, review-audience views, and Supabase persistence
 - Starter research field profiles for field-aware evidence and manuscript review setup
@@ -288,6 +306,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Drafting LLMs are not enabled; retrieval results and context packets remain author-reviewed inputs only.
 - Evidence Agent proposals are deterministic, excerpt-derived drafts and still require author verification before use.
 - Journal compliance findings are based on starter profiles and must be verified against current journal author instructions.
+- AI-use disclosure drafts are generated only from questionnaire answers and must be checked against the target journal's current AI policy.
 - Integrity scores are deterministic rule outputs only and must not be treated as publication-readiness guarantees.
 - Evidence Passport scores are deterministic audit indicators only and must not be treated as peer-review or acceptance predictions.
 - Research field profiles are starter guidance only; they do not replace discipline-specific methods, ethics, reporting standards, or expert review.

@@ -1,9 +1,10 @@
-import type { AgentResult, ComplianceStatus, IssueSeverity, JournalComplianceIssue, JournalComplianceReview, JournalProfile, ManuscriptSection } from "@/modules/core/types";
+import type { AgentResult, AiUseDisclosureRecord, ComplianceStatus, IssueSeverity, JournalComplianceIssue, JournalComplianceReview, JournalProfile, ManuscriptSection } from "@/modules/core/types";
 
 export type JournalComplianceAgentInput = {
   projectId: string;
   profile: JournalProfile;
   sections: ManuscriptSection[];
+  aiDisclosure?: AiUseDisclosureRecord;
 };
 
 type Rule = {
@@ -146,6 +147,10 @@ function statementRule(key: string, name: string, required: boolean, sectionName
 }
 
 function evaluateRule(rule: Rule, input: JournalComplianceAgentInput, reviewId: string, now: string): JournalComplianceIssue {
+  if (rule.key === "ai-use-disclosure" && input.aiDisclosure) {
+    return evaluateAiDisclosureRule(rule, input, reviewId, now);
+  }
+
   const hasText = rule.sectionNames?.some((sectionName) => sectionHasText(input.sections, sectionName)) ?? false;
   const status: ComplianceStatus = !rule.required ? "Not Applicable" : hasText ? "Needs Review" : "Missing";
   const explanation = status === "Not Applicable" ? rule.notApplicableExplanation ?? rule.explanation : rule.explanation;
@@ -162,6 +167,37 @@ function evaluateRule(rule: Rule, input: JournalComplianceAgentInput, reviewId: 
     recommendedAction: status === "Not Applicable" ? "No action required from this starter profile. Confirm the current journal guide before submission." : rule.recommendedAction,
     profileSource: input.profile.name,
     resolved: status === "Not Applicable",
+    createdAt: now,
+    updatedAt: now
+  };
+}
+
+function evaluateAiDisclosureRule(rule: Rule, input: JournalComplianceAgentInput, reviewId: string, now: string): JournalComplianceIssue {
+  const disclosure = input.aiDisclosure;
+  const status: ComplianceStatus = !rule.required
+    ? "Not Applicable"
+    : disclosure?.status === "Approved"
+      ? "Complete"
+      : disclosure && disclosure.status !== "Not Started"
+        ? "Needs Review"
+        : "Missing";
+
+  return {
+    id: crypto.randomUUID(),
+    reviewId,
+    projectId: input.projectId,
+    requirementKey: rule.key,
+    requirementName: rule.name,
+    status,
+    severity: status === "Complete" || status === "Not Applicable" ? "Low" : rule.severity,
+    explanation: status === "Complete"
+      ? "AI-use disclosure is approved in the ScholaSeal disclosure workflow. Authors must still verify the current journal AI policy."
+      : rule.explanation,
+    recommendedAction: status === "Complete"
+      ? "Confirm the target journal's current AI-use disclosure instructions before submission."
+      : rule.recommendedAction,
+    profileSource: input.profile.name,
+    resolved: status === "Complete" || status === "Not Applicable",
     createdAt: now,
     updatedAt: now
   };

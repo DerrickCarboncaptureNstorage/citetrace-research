@@ -1,4 +1,4 @@
-import type { AuditLogEvent, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidencePassportStatus, IntegrityCategory, IntegrityIssue, IntegrityReviewResult, IssueSeverity, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ManuscriptSection, ProjectStatus, RagRun, RagRunStatus, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidencePassportStatus, IntegrityCategory, IntegrityIssue, IntegrityReviewResult, IssueSeverity, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ManuscriptSection, ProjectStatus, RagRun, RagRunStatus, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 
 type ProjectRow = {
   id: string;
@@ -161,6 +161,18 @@ type EvidencePassportRow = {
   scores?: Record<string, unknown> | null;
   report?: Record<string, unknown> | null;
   created_at: string;
+};
+
+type AiDisclosureRow = {
+  id: string;
+  user_id?: string | null;
+  project_id: string;
+  status?: string | null;
+  answers?: Partial<AiDisclosureAnswers> | null;
+  draft_statement?: string | null;
+  warnings?: string[] | null;
+  created_at: string;
+  updated_at: string;
 };
 
 export function mapProject(row: ProjectRow): ManuscriptProject {
@@ -370,6 +382,20 @@ export function mapIntegrityReview(row: IntegrityReviewRow): IntegrityReviewResu
   };
 }
 
+export function mapAiDisclosure(row: AiDisclosureRow): AiUseDisclosureRecord {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    userId: row.user_id ?? undefined,
+    status: normalizeAiDisclosureStatus(row.status),
+    answers: normalizeAiDisclosureAnswers(row.answers),
+    draftStatement: row.draft_statement ?? "",
+    warnings: row.warnings ?? [],
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
 export function mapEvidencePassport(row: EvidencePassportRow): EvidencePassport {
   const report = row.report ?? {};
   const passport = report as Partial<EvidencePassport>;
@@ -417,6 +443,12 @@ export function mapEvidencePassport(row: EvidencePassportRow): EvidencePassport 
       issueCount: 0,
       unresolvedIssueCount: 0
     },
+    aiDisclosureSummary: passport.aiDisclosureSummary ?? {
+      status: "Not Run",
+      usedFor: [],
+      humanReviewCompleted: false,
+      outputsVerifiedByAuthor: false
+    },
     integritySummary: passport.integritySummary ?? {
       issueCount: 0,
       criticalOrHighIssueCount: 0
@@ -425,6 +457,28 @@ export function mapEvidencePassport(row: EvidencePassportRow): EvidencePassport 
       eventCount: 0
     },
     warnings: passport.warnings ?? []
+  };
+}
+
+function normalizeAiDisclosureStatus(value?: string | null): AiDisclosureStatus {
+  if (value === "Not Started" || value === "Drafted" || value === "Needs Review" || value === "Approved") {
+    return value;
+  }
+
+  return "Not Started";
+}
+
+function normalizeAiDisclosureAnswers(value?: Partial<AiDisclosureAnswers> | null): AiDisclosureAnswers {
+  return {
+    literatureSearch: Boolean(value?.literatureSearch),
+    sourceSummarisation: Boolean(value?.sourceSummarisation),
+    evidenceExtraction: Boolean(value?.evidenceExtraction),
+    manuscriptDrafting: Boolean(value?.manuscriptDrafting),
+    languageEditing: Boolean(value?.languageEditing),
+    dataAnalysis: Boolean(value?.dataAnalysis),
+    figuresTables: Boolean(value?.figuresTables),
+    humanReviewCompleted: Boolean(value?.humanReviewCompleted),
+    outputsVerifiedByAuthor: Boolean(value?.outputsVerifiedByAuthor)
   };
 }
 

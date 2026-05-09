@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { AuditLogEvent, ChecklistItem, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityReviewResult, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
+import type { AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityReviewResult, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { journalProfiles } from "@/modules/journals/profiles";
 import { getResearchFieldProfile } from "@/modules/fields/profiles";
@@ -10,10 +10,11 @@ import { initialManuscriptSections } from "@/modules/projects/mock-data";
 import { runJournalComplianceAgent } from "@/modules/agents/journal-compliance-agent";
 import { runIntegrityAgentReview } from "@/modules/integrity/integrity-checker";
 import { generateEvidencePassport } from "@/modules/passport/evidence-passport";
+import { generateAiUseDisclosureStatement } from "@/modules/disclosure/ai-disclosure";
 import { MvpChunkingService, MvpMetadataExtractionService, MvpTextExtractionService, inferSourceType } from "@/modules/rag/ingestion";
 import { MockEmbeddingProvider, getDefaultEmbeddingProvider } from "@/modules/rag/embeddings";
 import { SupabaseRetrievalService, buildContextPacket, deterministicVectorSearch, keywordFallbackSearch } from "@/modules/rag/retrieval";
-import { mapDocumentChunk, mapEvidencePassport, mapIntegrityReview, mapJournalComplianceIssue, mapJournalComplianceReview, mapProject, mapSourceDocument } from "./mappers";
+import { mapAiDisclosure, mapDocumentChunk, mapEvidencePassport, mapIntegrityReview, mapJournalComplianceIssue, mapJournalComplianceReview, mapProject, mapSourceDocument } from "./mappers";
 
 type PersistenceActionResult<T = unknown> = {
   ok: boolean;
@@ -55,6 +56,7 @@ type IntegrityReviewActionInput = {
 type EvidencePassportActionInput = {
   project: ManuscriptProject;
   journalProfileId: string;
+  aiDisclosure?: AiUseDisclosureRecord;
   sourceDocuments: SourceDocument[];
   documentChunks: DocumentChunk[];
   evidenceItems: EvidenceItem[];
@@ -64,6 +66,10 @@ type EvidencePassportActionInput = {
   integrityReview?: IntegrityReviewResult;
   auditEvents: AuditLogEvent[];
   exportAudience: EvidencePassportAudience;
+};
+
+type SaveAiDisclosureInput = AiUseDisclosureRecord & {
+  auditAction?: "disclosure questionnaire completed" | "disclosure draft generated" | "disclosure approved" | "disclosure updated";
 };
 
 async function requireSupabaseUser() {
@@ -524,9 +530,9 @@ export async function runRetrievalQueryAction(
   };
 }
 
-export async function runJournalComplianceReviewAction(projectId: string, profileId: string, sections: ManuscriptSection[]): Promise<PersistenceActionResult<JournalComplianceReview>> {
+export async function runJournalComplianceReviewAction(projectId: string, profileId: string, sections: ManuscriptSection[], aiDisclosure?: AiUseDisclosureRecord): Promise<PersistenceActionResult<JournalComplianceReview>> {
   const profile = journalProfiles.find((item) => item.id === profileId) ?? journalProfiles[2];
-  const result = runJournalComplianceAgent({ projectId, profile, sections });
+  const result = runJournalComplianceAgent({ projectId, profile, sections, aiDisclosure });
   if (!result.data) {
     return { ok: false, mode: "mock", message: result.message };
   }
@@ -548,7 +554,7 @@ export async function runJournalComplianceReviewAction(projectId: string, profil
       status: review.status,
       summary: review.summary,
       issue_count: review.issueCount,
-      metadata: { publisher_style: profile.publisherStyle }
+      metadata: { publisher_style: profile.publisherStyle, ai_disclosure_status: aiDisclosure?.status ?? "Not Run" }
     })
     .select("*")
     .single();
@@ -673,6 +679,50 @@ export async function runIntegrityReviewAction(input: IntegrityReviewActionInput
   };
 }
 
+export async function saveAiDisclosureAction(input: SaveAiDisclosureInput): Promise<PersistenceActionResult<AiUseDisclosureRecord>> {
+  const generated = generateAiUseDisclosureStatement(input.answers);
+  const record: AiUseDisclosureRecord = {
+    ...input,
+    draftStatement: input.draftStatement.trim() || generated.statement,
+    warnings: generated.warnings,
+    updatedAt: new Date().toISOString()
+  };
+  const { supabase, userId, message } = await requireSupabaseUser();
+  if (!supabase || !userId) {
+    return { ok: true, mode: "mock", data: record, message: `AI-use disclosure updated locally. ${message}` };
+  }
+
+  const { data, error } = await supabase
+    .from("ai_use_disclosures")
+    .upsert({
+      ...(isUuid(record.id) ? { id: record.id } : {}),
+      user_id: userId,
+      project_id: record.projectId,
+      status: record.status,
+      answers: record.answers,
+      draft_statement: record.draftStatement,
+      warnings: record.warnings,
+      updated_at: record.updatedAt
+    }, { onConflict: "project_id,user_id" })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    return { ok: false, mode: "supabase", message: `AI-use disclosure save failed: ${error?.message ?? "No row returned"}` };
+  }
+
+  const auditAction = input.auditAction ?? (record.status === "Approved" ? "disclosure approved" : "disclosure updated");
+  await appendAuditLog(record.projectId, auditAction, `AI-use disclosure status is ${record.status}.`, userId);
+  revalidatePath(`/projects/${record.projectId}`);
+
+  return {
+    ok: true,
+    mode: "supabase",
+    data: mapAiDisclosure(data),
+    message: "AI-use disclosure saved to Supabase."
+  };
+}
+
 export async function generateEvidencePassportAction(input: EvidencePassportActionInput): Promise<PersistenceActionResult<EvidencePassport>> {
   const journalProfile = journalProfiles.find((item) => item.id === input.journalProfileId) ?? journalProfiles[2];
   const researchFieldProfile = getResearchFieldProfile(input.project.researchField);
@@ -680,6 +730,7 @@ export async function generateEvidencePassportAction(input: EvidencePassportActi
     project: input.project,
     journalProfile,
     researchFieldProfile,
+    aiDisclosure: input.aiDisclosure,
     sourceDocuments: input.sourceDocuments,
     documentChunks: input.documentChunks,
     evidenceItems: input.evidenceItems,

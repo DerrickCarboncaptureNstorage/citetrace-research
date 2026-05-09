@@ -17,6 +17,7 @@ import {
   Network,
   Plus,
   ShieldCheck,
+  Sparkles,
   TableProperties,
   Upload
 } from "lucide-react";
@@ -26,15 +27,16 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Notice } from "@/components/ui/notice";
 import { formatDate } from "@/lib/utils";
-import type { AuditLogEvent, ChecklistItem, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityCategory, IntegrityReviewResult, IssueSeverity, JournalComplianceReview, ManuscriptProject, RagPipelineStatus, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ComplianceStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityCategory, IntegrityReviewResult, IssueSeverity, JournalComplianceReview, ManuscriptProject, RagPipelineStatus, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 import { runEvidenceAgent, proposalToEvidenceItem, validateEvidenceProposal } from "@/modules/agents/evidence-agent";
 import { runIntegrityAgentReview } from "@/modules/integrity/integrity-checker";
+import { defaultAiDisclosureAnswers, deriveAiDisclosureStatus, generateAiUseDisclosureStatement, getAiUseLabels } from "@/modules/disclosure/ai-disclosure";
 import { buildJournalChecklist } from "@/modules/journals/checklist";
 import { journalProfiles } from "@/modules/journals/profiles";
 import type { JournalProfile } from "@/modules/core/types";
-import { appendAuditLogAction, generateEmbeddingsForProjectAction, generateEmbeddingsForSourceAction, generateEvidencePassportAction, ingestSourceFileAction, runIntegrityReviewAction, runJournalComplianceReviewAction, runRetrievalQueryAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction, updateComplianceIssueStatusAction } from "@/modules/persistence/actions";
+import { appendAuditLogAction, generateEmbeddingsForProjectAction, generateEmbeddingsForSourceAction, generateEvidencePassportAction, ingestSourceFileAction, runIntegrityReviewAction, runJournalComplianceReviewAction, runRetrievalQueryAction, saveAiDisclosureAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction, updateComplianceIssueStatusAction } from "@/modules/persistence/actions";
 
-const tabs = ["Overview", "Source Library", "RAG Pipeline", "Evidence Agent", "Journal Compliance", "Journal Checklist", "Evidence Matrix", "Manuscript Sections", "Integrity Review", "Evidence Passport", "Audit Log"] as const;
+const tabs = ["Overview", "Source Library", "RAG Pipeline", "Evidence Agent", "AI Disclosure", "Journal Compliance", "Journal Checklist", "Evidence Matrix", "Manuscript Sections", "Integrity Review", "Evidence Passport", "Audit Log"] as const;
 type Tab = (typeof tabs)[number];
 
 const tabIcons: Record<Tab, React.ComponentType<{ className?: string }>> = {
@@ -42,6 +44,7 @@ const tabIcons: Record<Tab, React.ComponentType<{ className?: string }>> = {
   "Source Library": Upload,
   "RAG Pipeline": Network,
   "Evidence Agent": Bot,
+  "AI Disclosure": Sparkles,
   "Journal Compliance": ClipboardCheck,
   "Journal Checklist": ListChecks,
   "Evidence Matrix": TableProperties,
@@ -62,6 +65,7 @@ export function WorkspaceClient({
   initialSourceDocuments,
   initialDocumentChunks,
   initialComplianceReview,
+  initialAiDisclosure,
   initialIntegrityReview,
   initialEvidencePassport,
   initialRagPipelineStatus,
@@ -76,6 +80,7 @@ export function WorkspaceClient({
   initialSourceDocuments: SourceDocument[];
   initialDocumentChunks: DocumentChunk[];
   initialComplianceReview?: JournalComplianceReview;
+  initialAiDisclosure?: AiUseDisclosureRecord;
   initialIntegrityReview?: IntegrityReviewResult;
   initialEvidencePassport?: EvidencePassport;
   initialRagPipelineStatus: RagPipelineStatus;
@@ -94,6 +99,7 @@ export function WorkspaceClient({
   const [rejectedProposalReasons, setRejectedProposalReasons] = useState<Array<{ matchId: string; reason: string }>>([]);
   const [complianceProfileId, setComplianceProfileId] = useState(profile.id);
   const [complianceReview, setComplianceReview] = useState<JournalComplianceReview | undefined>(initialComplianceReview);
+  const [aiDisclosure, setAiDisclosure] = useState<AiUseDisclosureRecord | undefined>(initialAiDisclosure);
   const [evidencePassport, setEvidencePassport] = useState<EvidencePassport | undefined>(initialEvidencePassport);
   const [integrityReview, setIntegrityReview] = useState<IntegrityReviewResult>(() => initialIntegrityReview ?? runIntegrityAgentReview({
     projectId: project.id,
@@ -247,7 +253,7 @@ export function WorkspaceClient({
 
   const runComplianceReview = () => {
     startTransition(async () => {
-      const result = await runJournalComplianceReviewAction(project.id, complianceProfileId, sections);
+      const result = await runJournalComplianceReviewAction(project.id, complianceProfileId, sections, aiDisclosure);
       setStatusMessage(result.message);
       if (result.data) {
         setComplianceReview(result.data);
@@ -255,6 +261,18 @@ export function WorkspaceClient({
         result.data.issues
           .filter((issue) => issue.status === "Missing" || issue.status === "Needs Review")
           .forEach((issue) => addAudit("compliance issue created", `${issue.requirementName}: ${issue.status}.`, false));
+      }
+    });
+  };
+
+  const saveAiDisclosure = (record: AiUseDisclosureRecord, auditAction?: "disclosure questionnaire completed" | "disclosure draft generated" | "disclosure approved" | "disclosure updated") => {
+    setAiDisclosure(record);
+    addAudit(auditAction ?? "disclosure updated", `AI-use disclosure status is ${record.status}.`, false);
+    startTransition(async () => {
+      const result = await saveAiDisclosureAction({ ...record, auditAction });
+      setStatusMessage(result.message);
+      if (result.data) {
+        setAiDisclosure(result.data);
       }
     });
   };
@@ -309,6 +327,7 @@ export function WorkspaceClient({
       const result = await generateEvidencePassportAction({
         project,
         journalProfileId: complianceProfileId,
+        aiDisclosure,
         sourceDocuments,
         documentChunks,
         evidenceItems,
@@ -352,7 +371,8 @@ export function WorkspaceClient({
         {activeTab === "Source Library" ? <SourceLibrary projectId={project.id} sources={sourceDocuments} chunks={documentChunks} setSources={setSourceDocuments} setChunks={setDocumentChunks} onAudit={addAudit} onSave={saveSources} onEmbedSource={embedSource} isSaving={isPending} startTransition={startTransition} setStatusMessage={setStatusMessage} persistenceMode={persistenceMode} /> : null}
         {activeTab === "RAG Pipeline" ? <RagPipelinePanel status={ragPipelineStatus} sourceCount={sourceDocuments.length} chunks={documentChunks} matches={retrievalMatches} contextPacket={contextPacket} onEmbedProject={embedProject} onRunRetrieval={runRetrieval} isPending={isPending} persistenceMode={persistenceMode} /> : null}
         {activeTab === "Evidence Agent" ? <EvidenceAgentPanel matches={retrievalMatches} contextPacket={contextPacket} proposals={evidenceProposals} rejected={rejectedProposalReasons} onRun={runEvidenceProposalGeneration} onUpdate={updateEvidenceProposal} onAccept={acceptEvidenceProposal} onReject={rejectEvidenceProposal} /> : null}
-        {activeTab === "Journal Compliance" ? <JournalCompliancePanel profileId={complianceProfileId} review={complianceReview} isPending={isPending} onProfileChange={changeComplianceProfile} onRun={runComplianceReview} onUpdateIssue={updateComplianceIssue} /> : null}
+        {activeTab === "AI Disclosure" ? <AiDisclosurePanel projectId={project.id} disclosure={aiDisclosure} onSave={saveAiDisclosure} isSaving={isPending} /> : null}
+        {activeTab === "Journal Compliance" ? <JournalCompliancePanel profileId={complianceProfileId} review={complianceReview} aiDisclosure={aiDisclosure} isPending={isPending} onProfileChange={changeComplianceProfile} onRun={runComplianceReview} onUpdateIssue={updateComplianceIssue} /> : null}
         {activeTab === "Journal Checklist" ? <JournalChecklist items={checklistItems} /> : null}
         {activeTab === "Evidence Matrix" ? <EvidenceMatrix items={evidenceItems} setItems={setEvidenceItems} onAudit={addAudit} onSave={saveEvidence} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
         {activeTab === "Manuscript Sections" ? <SectionEditor sections={sections} setSections={setSections} onAudit={addAudit} onSave={saveSections} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
@@ -1166,9 +1186,154 @@ function EvidenceAgentPanel({
   );
 }
 
+function AiDisclosurePanel({
+  projectId,
+  disclosure,
+  onSave,
+  isSaving
+}: {
+  projectId: string;
+  disclosure?: AiUseDisclosureRecord;
+  onSave: (record: AiUseDisclosureRecord, auditAction?: "disclosure questionnaire completed" | "disclosure draft generated" | "disclosure approved" | "disclosure updated") => void;
+  isSaving: boolean;
+}) {
+  const [answers, setAnswers] = useState<AiDisclosureAnswers>(disclosure?.answers ?? defaultAiDisclosureAnswers);
+  const [status, setStatus] = useState<AiDisclosureStatus>(disclosure?.status ?? "Not Started");
+  const [draftStatement, setDraftStatement] = useState(disclosure?.draftStatement ?? "");
+  const generated = generateAiUseDisclosureStatement(answers);
+  const selectedUses = getAiUseLabels(answers);
+  const questionRows: Array<[keyof AiDisclosureAnswers, string]> = [
+    ["literatureSearch", "Was AI used for literature search?"],
+    ["sourceSummarisation", "Was AI used for source summarisation?"],
+    ["evidenceExtraction", "Was AI used for evidence extraction?"],
+    ["manuscriptDrafting", "Was AI used for manuscript drafting?"],
+    ["languageEditing", "Was AI used for language editing?"],
+    ["dataAnalysis", "Was AI used for data analysis?"],
+    ["figuresTables", "Was AI used for figures/tables?"],
+    ["humanReviewCompleted", "Was human review completed?"],
+    ["outputsVerifiedByAuthor", "Were all AI-generated outputs verified by the author?"]
+  ];
+
+  const updateAnswer = (key: keyof AiDisclosureAnswers, value: boolean) => {
+    const nextAnswers = { ...answers, [key]: value };
+    setAnswers(nextAnswers);
+    if (status === "Not Started") {
+      setStatus(deriveAiDisclosureStatus(nextAnswers));
+    }
+  };
+
+  const buildRecord = (nextStatus: AiDisclosureStatus, statement = draftStatement): AiUseDisclosureRecord => ({
+    id: disclosure?.id ?? crypto.randomUUID(),
+    projectId,
+    userId: disclosure?.userId,
+    status: nextStatus,
+    answers,
+    draftStatement: statement,
+    warnings: generateAiUseDisclosureStatement(answers).warnings,
+    createdAt: disclosure?.createdAt ?? new Date().toISOString(),
+    updatedAt: new Date().toISOString()
+  });
+
+  const completeQuestionnaire = () => {
+    const nextStatus = deriveAiDisclosureStatus(answers);
+    setStatus(nextStatus);
+    onSave(buildRecord(nextStatus), "disclosure questionnaire completed");
+  };
+
+  const generateDraft = () => {
+    const nextStatus = deriveAiDisclosureStatus(answers);
+    setDraftStatement(generated.statement);
+    setStatus(nextStatus);
+    onSave(buildRecord(nextStatus, generated.statement), "disclosure draft generated");
+  };
+
+  const saveUpdates = () => {
+    onSave(buildRecord(status === "Not Started" ? deriveAiDisclosureStatus(answers) : status), "disclosure updated");
+  };
+
+  const approveDisclosure = () => {
+    setStatus("Approved");
+    onSave(buildRecord("Approved"), "disclosure approved");
+  };
+
+  return (
+    <div className="grid gap-5">
+      <Notice title="Responsible AI disclosure boundary" tone="safety">
+        This disclosure must be reviewed by the author before submission. Check the target journal&apos;s current AI policy before submission. AI tools cannot replace author responsibility.
+      </Notice>
+
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h2 className="flex items-center gap-2 text-xl font-semibold"><Sparkles className="h-5 w-5 text-mineral" /> AI-Use Disclosure Engine</h2>
+              <p className="mt-1 text-sm text-slate-600">Generate a draft disclosure only from the structured answers selected here. No journal-specific legal requirements are inferred.</p>
+            </div>
+            <Badge tone={status === "Approved" ? "good" : status === "Needs Review" ? "warn" : status === "Drafted" ? "info" : "neutral"}>{status}</Badge>
+          </div>
+        </CardHeader>
+        <CardBody>
+          <div className="grid gap-3">
+            {questionRows.map(([key, label]) => (
+              <label key={key} className="flex items-center justify-between gap-4 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm font-medium text-ink">
+                <span>{label}</span>
+                <select className={`${inputClass} w-28`} value={answers[key] ? "Yes" : "No"} onChange={(event) => updateAnswer(key, event.target.value === "Yes")}>
+                  <option>Yes</option>
+                  <option>No</option>
+                </select>
+              </label>
+            ))}
+          </div>
+          <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-end">
+            <Button type="button" variant="secondary" onClick={completeQuestionnaire} disabled={isSaving}>Save questionnaire</Button>
+            <Button type="button" onClick={generateDraft} disabled={isSaving}>Generate draft disclosure</Button>
+          </div>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Draft disclosure statement</h2>
+          <p className="mt-1 text-sm text-slate-600">The draft below is generated from selected answers only and can be edited before approval.</p>
+        </CardHeader>
+        <CardBody>
+          <div className="mb-4 flex flex-wrap gap-2">
+            {selectedUses.length > 0 ? selectedUses.map((use) => <Badge key={use} tone="info">{use}</Badge>) : <Badge tone="neutral">No AI uses selected</Badge>}
+            {answers.humanReviewCompleted ? <Badge tone="good">Human review completed</Badge> : <Badge tone="warn">Human review not complete</Badge>}
+            {answers.outputsVerifiedByAuthor ? <Badge tone="good">Outputs verified</Badge> : <Badge tone="warn">Outputs not fully verified</Badge>}
+          </div>
+          <textarea
+            className={`${inputClass} min-h-40`}
+            value={draftStatement}
+            onChange={(event) => {
+              setDraftStatement(event.target.value);
+              if (status === "Approved") setStatus("Needs Review");
+            }}
+            placeholder={generated.statement}
+          />
+          <div className="mt-4 grid gap-2">
+            {generated.warnings.map((warning) => (
+              <Notice key={warning} title="Responsible AI warning" tone="warning">{warning}</Notice>
+            ))}
+          </div>
+          <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-end">
+            <Button type="button" variant="secondary" onClick={saveUpdates} disabled={isSaving || !draftStatement.trim()}>
+              {isSaving ? "Saving..." : "Save disclosure"}
+            </Button>
+            <Button type="button" onClick={approveDisclosure} disabled={isSaving || !draftStatement.trim()}>
+              Approve disclosure
+            </Button>
+          </div>
+        </CardBody>
+      </Card>
+    </div>
+  );
+}
+
 function JournalCompliancePanel({
   profileId,
   review,
+  aiDisclosure,
   isPending,
   onProfileChange,
   onRun,
@@ -1176,6 +1341,7 @@ function JournalCompliancePanel({
 }: {
   profileId: string;
   review?: JournalComplianceReview;
+  aiDisclosure?: AiUseDisclosureRecord;
   isPending: boolean;
   onProfileChange: (profileId: string) => void;
   onRun: () => void;
@@ -1235,6 +1401,9 @@ function JournalCompliancePanel({
               Run the Journal Compliance Agent to create a deterministic review from the selected starter journal profile.
             </Notice>
           )}
+          <Notice title="AI disclosure linkage" tone={aiDisclosure?.status === "Approved" ? "safety" : "warning"} className="mt-4">
+            AI-use disclosure status: {aiDisclosure?.status ?? "Not Started"}. The compliance review uses this project disclosure record only as a workflow signal; authors must check the target journal&apos;s current AI policy before submission.
+          </Notice>
         </CardBody>
       </Card>
 
@@ -1682,6 +1851,8 @@ function EvidencePassportPanel({ passport, onGenerate, isPending }: { passport?:
                 </SummaryBlock>
                 <SummaryBlock title="Reviews and audit">
                   <div>Compliance: {passport.complianceSummary.status} ({passport.complianceSummary.unresolvedIssueCount} unresolved)</div>
+                  <div>AI disclosure: {passport.aiDisclosureSummary.status}</div>
+                  <div>AI uses: {passport.aiDisclosureSummary.usedFor.length > 0 ? passport.aiDisclosureSummary.usedFor.join(", ") : "None reported"}</div>
                   <div>Integrity issues: {passport.integritySummary.issueCount}</div>
                   <div>Critical/high issues: {passport.integritySummary.criticalOrHighIssueCount}</div>
                   <div>Audit events: {passport.auditLogSummary.eventCount}</div>
