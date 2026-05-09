@@ -1,7 +1,7 @@
-import type { AuditLogEvent, EvidenceItem, ManuscriptProject, ManuscriptSection, PersistenceResult, RagPipelineStatus, SourceDocument } from "@/modules/core/types";
+import type { AuditLogEvent, DocumentChunk, EvidenceItem, ManuscriptProject, ManuscriptSection, PersistenceResult, RagPipelineStatus, SourceDocument } from "@/modules/core/types";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { initialEvidenceItems, initialManuscriptSections, mockAuditEvents, mockProjects, mockSourceDocuments } from "@/modules/projects/mock-data";
-import { mapAuditEvent, mapEvidenceItem, mapProject, mapRagRun, mapSection, mapSourceDocument } from "./mappers";
+import { mapAuditEvent, mapDocumentChunk, mapEvidenceItem, mapProject, mapRagRun, mapSection, mapSourceDocument } from "./mappers";
 
 const fallbackNotice = "Supabase is not configured or is unavailable. Showing safe demo data; changes remain local to this MVP session.";
 
@@ -70,6 +70,7 @@ export async function getProjectWorkspace(projectId: string): Promise<Persistenc
   sections: ManuscriptSection[];
   auditEvents: AuditLogEvent[];
   sourceDocuments: SourceDocument[];
+  documentChunks: DocumentChunk[];
   ragPipelineStatus: RagPipelineStatus;
 }>> {
   const { supabase, notice } = await getSupabaseReadClient();
@@ -79,6 +80,7 @@ export async function getProjectWorkspace(projectId: string): Promise<Persistenc
       sections: initialManuscriptSections,
       auditEvents: mockAuditEvents,
       sourceDocuments: mockSourceDocuments,
+      documentChunks: [],
       ragPipelineStatus: emptyRagPipelineStatus()
     }, notice);
   }
@@ -88,7 +90,7 @@ export async function getProjectWorkspace(projectId: string): Promise<Persistenc
     supabase.from("manuscript_sections").select("*").eq("project_id", projectId).order("created_at", { ascending: true }),
     supabase.from("audit_logs").select("*").eq("project_id", projectId).order("created_at", { ascending: false }),
     supabase.from("source_documents").select("*").eq("project_id", projectId).order("created_at", { ascending: false }),
-    supabase.from("document_chunks").select("id, embedding_status").eq("project_id", projectId),
+    supabase.from("document_chunks").select("*").eq("project_id", projectId).order("chunk_index", { ascending: true }),
     supabase.from("rag_runs").select("*").eq("project_id", projectId).order("created_at", { ascending: false }).limit(1)
   ]);
 
@@ -99,28 +101,36 @@ export async function getProjectWorkspace(projectId: string): Promise<Persistenc
       sections: initialManuscriptSections,
       auditEvents: mockAuditEvents,
       sourceDocuments: mockSourceDocuments,
+      documentChunks: [],
       ragPipelineStatus: emptyRagPipelineStatus()
     }, `Supabase workspace load failed: ${message}. Showing safe demo data.`);
   }
 
   const chunkRows = chunks.data ?? [];
+  const sourceRows = sources.data ?? [];
   const latestRagRun = latestRun.data?.[0] ? mapRagRun(latestRun.data[0]) : undefined;
+  const chunkCount = chunkRows.length;
+  const sourceCount = sourceRows.length;
+  const anyExtracted = sourceRows.some((source) => source.ingestion_status === "Extracted" || source.ingestion_status === "Chunked");
+  const anyChunked = sourceRows.some((source) => source.ingestion_status === "Chunked") || chunkCount > 0;
+  const anyFailed = sourceRows.some((source) => source.ingestion_status === "Failed");
 
   return {
     data: {
       evidenceItems: evidence.data?.map(mapEvidenceItem) ?? [],
       sections: sections.data && sections.data.length > 0 ? sections.data.map(mapSection) : initialManuscriptSections,
       auditEvents: audit.data?.map(mapAuditEvent) ?? [],
-      sourceDocuments: sources.data?.map(mapSourceDocument) ?? [],
+      sourceDocuments: sourceRows.map(mapSourceDocument),
+      documentChunks: chunkRows.map(mapDocumentChunk),
       ragPipelineStatus: {
-        sourceCount: sources.data?.length ?? 0,
-        chunkCount: chunkRows.length,
+        sourceCount,
+        chunkCount,
         embeddedChunkCount: chunkRows.filter((chunk) => chunk.embedding_status === "Embedded").length,
         unembeddedChunkCount: chunkRows.filter((chunk) => chunk.embedding_status !== "Embedded" && chunk.embedding_status !== "Failed").length,
         failedEmbeddingCount: chunkRows.filter((chunk) => chunk.embedding_status === "Failed").length,
         latestRun: latestRagRun,
-        ingestionStatus: latestRagRun?.runType === "ingestion" ? latestRagRun.status : "Not configured",
-        chunkingStatus: chunkRows.length > 0 ? "Completed" : "Not configured",
+        ingestionStatus: latestRagRun?.runType === "ingestion" ? latestRagRun.status : anyFailed ? "Failed" : anyExtracted ? "Completed" : sourceCount > 0 ? "Queued" : "Not configured",
+        chunkingStatus: anyFailed && !anyChunked ? "Failed" : anyChunked ? "Completed" : sourceCount > 0 ? "Queued" : "Not configured",
         embeddingStatus: chunkRows.some((chunk) => chunk.embedding_status === "Embedded") ? "Completed" : "Not configured",
         retrievalStatus: latestRagRun?.runType === "retrieval" || latestRagRun?.runType === "context_packet" ? latestRagRun.status : "Not configured"
       }

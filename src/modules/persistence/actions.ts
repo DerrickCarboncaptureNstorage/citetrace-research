@@ -1,18 +1,24 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { AuditLogEvent, EvidenceItem, ManuscriptProject, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
+import type { AuditLogEvent, DocumentChunk, EvidenceItem, ManuscriptProject, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { journalProfiles } from "@/modules/journals/profiles";
 import type { NewProjectInput } from "@/modules/projects/schemas";
 import { initialManuscriptSections } from "@/modules/projects/mock-data";
-import { mapProject } from "./mappers";
+import { MvpChunkingService, MvpMetadataExtractionService, MvpTextExtractionService, inferSourceType } from "@/modules/rag/ingestion";
+import { mapDocumentChunk, mapProject, mapSourceDocument } from "./mappers";
 
 type PersistenceActionResult<T = unknown> = {
   ok: boolean;
   mode: PersistenceMode;
   data?: T;
   message: string;
+};
+
+type IngestedSourcePayload = {
+  source: SourceDocument;
+  chunks: DocumentChunk[];
 };
 
 async function requireSupabaseUser() {
@@ -178,7 +184,12 @@ export async function saveSourceDocumentsAction(projectId: string, sources: Sour
     return { ok: false, mode: "mock", message };
   }
 
-  const { error: deleteError } = await supabase.from("source_documents").delete().eq("project_id", projectId).eq("user_id", userId);
+  const persistedIds = sources.filter((source) => isUuid(source.id)).map((source) => source.id);
+  const deleteQuery = supabase.from("source_documents").delete().eq("project_id", projectId).eq("user_id", userId);
+  const { error: deleteError } = persistedIds.length > 0
+    ? await deleteQuery.not("id", "in", `(${persistedIds.join(",")})`)
+    : await deleteQuery;
+
   if (deleteError) {
     return { ok: false, mode: "supabase", message: `Source library save failed during replacement: ${deleteError.message}` };
   }
@@ -198,11 +209,17 @@ export async function saveSourceDocumentsAction(projectId: string, sources: Sour
     author_verified: source.authorVerified,
     notes: source.notes,
     storage_path: source.storagePath ?? null,
+    file_name: source.fileName ?? null,
+    file_mime_type: source.fileMimeType ?? null,
+    file_size: source.fileSize ?? null,
+    ingestion_status: source.ingestionStatus,
+    chunk_count: source.chunkCount,
+    last_ingested_at: source.lastIngestedAt ?? null,
     metadata: {}
   }));
 
   if (rows.length > 0) {
-    const { error } = await supabase.from("source_documents").insert(rows);
+    const { error } = await supabase.from("source_documents").upsert(rows, { onConflict: "id" });
     if (error) {
       return { ok: false, mode: "supabase", message: `Source library save failed: ${error.message}` };
     }
@@ -211,6 +228,189 @@ export async function saveSourceDocumentsAction(projectId: string, sources: Sour
   await appendAuditLog(projectId, "source library saved", "Source metadata records saved to Supabase.", userId);
   revalidatePath(`/projects/${projectId}`);
   return { ok: true, mode: "supabase", message: "Source library saved to Supabase." };
+}
+
+export async function ingestSourceFileAction(projectId: string, formData: FormData): Promise<PersistenceActionResult<IngestedSourcePayload>> {
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) {
+    return { ok: false, mode: "mock", message: "Choose a PDF, TXT, CSV, or Markdown/notes file before starting ingestion." };
+  }
+
+  const maxFileSize = 10 * 1024 * 1024;
+  if (file.size > maxFileSize) {
+    return { ok: false, mode: "mock", message: "Upload is limited to 10 MB in the MVP ingestion pipeline." };
+  }
+
+  const now = new Date().toISOString();
+  const sourceId = crypto.randomUUID();
+  const sourceType = inferSourceType(file.name, file.type);
+  const chunkSize = parseBoundedInteger(String(formData.get("chunkSize") ?? ""), 1200, 300, 4000);
+  const overlap = parseBoundedInteger(String(formData.get("overlap") ?? ""), 120, 0, Math.floor(chunkSize / 2));
+  const title = String(formData.get("title") ?? "").trim() || file.name.replace(/\.[^.]+$/, "");
+  const source: SourceDocument = {
+    id: sourceId,
+    projectId,
+    title,
+    authors: String(formData.get("authors") ?? "").trim(),
+    year: String(formData.get("year") ?? "").trim(),
+    doi: String(formData.get("doi") ?? "").trim(),
+    url: String(formData.get("url") ?? "").trim(),
+    venue: String(formData.get("venue") ?? "").trim(),
+    sourceType,
+    verificationStatus: "Needs Review",
+    authorVerified: false,
+    notes: String(formData.get("notes") ?? "").trim(),
+    fileName: file.name,
+    fileMimeType: file.type || "application/octet-stream",
+    fileSize: file.size,
+    ingestionStatus: "Registered",
+    chunkCount: 0,
+    createdAt: now,
+    updatedAt: now
+  };
+
+  const textExtraction = new MvpTextExtractionService();
+  const metadataExtraction = new MvpMetadataExtractionService();
+  const chunking = new MvpChunkingService();
+  const extracted = await textExtraction.extractText({ sourceDocument: source, file });
+  const metadata = await metadataExtraction.extractMetadata({ sourceDocument: source, rawText: extracted.data?.text });
+  const metadataPatch = metadata.data ?? {};
+  const sourceForChunking: SourceDocument = {
+    ...source,
+    ...metadataPatch,
+    title: metadataPatch.title ?? source.title,
+    ingestionStatus: extracted.status === "completed" ? "Extracted" : sourceType === "PDF" ? "Needs Review" : "Failed",
+    lastIngestedAt: now,
+    updatedAt: now
+  };
+
+  const chunks = extracted.data?.text
+    ? (await chunking.chunkText({ sourceDocument: sourceForChunking, text: extracted.data.text, chunkSize, overlap })).data ?? []
+    : [];
+
+  const finalSource: SourceDocument = {
+    ...sourceForChunking,
+    ingestionStatus: chunks.length > 0 ? "Chunked" : sourceForChunking.ingestionStatus,
+    chunkCount: chunks.length,
+    lastIngestedAt: now,
+    updatedAt: now
+  };
+
+  const { supabase, userId, message } = await requireSupabaseUser();
+  if (!supabase || !userId) {
+    return {
+      ok: chunks.length > 0,
+      mode: "mock",
+      data: { source: finalSource, chunks },
+      message: chunks.length > 0
+        ? `Demo mode: ${chunks.length} chunks created locally from ${file.name}. ${message}`
+        : `${extracted.message} ${message}`.trim()
+    };
+  }
+
+  const storagePath = `${userId}/${projectId}/${sourceId}/${sanitizeFileName(file.name)}`;
+  const upload = await supabase.storage.from("source-documents").upload(storagePath, file, {
+    contentType: file.type || "application/octet-stream",
+    upsert: false
+  });
+
+  if (upload.error) {
+    await appendAuditLog(projectId, "source upload failed", `Storage upload failed for ${file.name}: ${upload.error.message}`, userId);
+    return { ok: false, mode: "supabase", message: `Source upload failed: ${upload.error.message}` };
+  }
+
+  const storedSource: SourceDocument = {
+    ...finalSource,
+    userId,
+    storagePath,
+    ingestionStatus: finalSource.ingestionStatus
+  };
+
+  const { data: insertedSource, error: sourceError } = await supabase
+    .from("source_documents")
+    .insert({
+      id: storedSource.id,
+      user_id: userId,
+      project_id: projectId,
+      title: storedSource.title,
+      authors: storedSource.authors,
+      year: storedSource.year,
+      doi: storedSource.doi,
+      url: storedSource.url,
+      venue: storedSource.venue,
+      source_type: storedSource.sourceType,
+      verification_status: storedSource.verificationStatus,
+      author_verified: storedSource.authorVerified,
+      notes: storedSource.notes,
+      storage_path: storedSource.storagePath ?? null,
+      file_name: storedSource.fileName ?? null,
+      file_mime_type: storedSource.fileMimeType ?? null,
+      file_size: storedSource.fileSize ?? null,
+      ingestion_status: storedSource.ingestionStatus,
+      chunk_count: storedSource.chunkCount,
+      last_ingested_at: storedSource.lastIngestedAt ?? null,
+      metadata: {
+        extraction: extracted.data?.metadata ?? {},
+        upload_error: null
+      },
+      created_at: storedSource.createdAt,
+      updated_at: storedSource.updatedAt
+    })
+    .select("*")
+    .single();
+
+  if (sourceError || !insertedSource) {
+    return { ok: false, mode: "supabase", message: `Source registration failed: ${sourceError?.message ?? "No row returned"}` };
+  }
+
+  let insertedChunks: DocumentChunk[] = [];
+  if (chunks.length > 0) {
+    const { data: chunkRows, error: chunkError } = await supabase
+      .from("document_chunks")
+      .insert(chunks.map((chunk) => ({
+        id: chunk.id,
+        user_id: userId,
+        project_id: projectId,
+        source_document_id: insertedSource.id,
+        chunk_index: chunk.chunkIndex,
+        content: chunk.content,
+        page_number: chunk.pageNumber ?? null,
+        section_heading: chunk.sectionHeading ?? null,
+        token_count: chunk.tokenCount ?? null,
+        embedding_status: "Not embedded",
+        metadata: chunk.metadata
+      })))
+      .select("*");
+
+    if (chunkError) {
+      await supabase.from("source_documents").update({ ingestion_status: "Failed", chunk_count: 0 }).eq("id", insertedSource.id).eq("user_id", userId);
+      await appendAuditLog(projectId, "source chunking failed", `Chunk storage failed for ${file.name}: ${chunkError.message}`, userId);
+      return { ok: false, mode: "supabase", message: `Chunk storage failed: ${chunkError.message}` };
+    }
+
+    insertedChunks = chunkRows?.map(mapDocumentChunk) ?? [];
+  }
+
+  await supabase.from("rag_runs").insert({
+    user_id: userId,
+    project_id: projectId,
+    source_document_id: insertedSource.id,
+    run_type: "ingestion",
+    status: insertedChunks.length > 0 ? "Completed" : storedSource.ingestionStatus === "Failed" ? "Failed" : "Completed",
+    input: { file_name: file.name, source_type: sourceType, chunk_size: chunkSize, overlap },
+    output: { chunk_count: insertedChunks.length, extraction_kind: extracted.data?.extractionKind ?? null },
+    message: insertedChunks.length > 0 ? `${insertedChunks.length} chunks created from uploaded source.` : extracted.message
+  });
+
+  await appendAuditLog(projectId, "source ingested", `${file.name} registered${insertedChunks.length > 0 ? ` and chunked into ${insertedChunks.length} chunks` : "; extraction needs review"}.`, userId);
+  revalidatePath(`/projects/${projectId}`);
+
+  return {
+    ok: true,
+    mode: "supabase",
+    data: { source: mapSourceDocument(insertedSource), chunks: insertedChunks },
+    message: insertedChunks.length > 0 ? `Uploaded and chunked ${file.name} into ${insertedChunks.length} chunks.` : extracted.message
+  };
 }
 
 export async function appendAuditLogAction(projectId: string, event: Pick<AuditLogEvent, "action" | "details" | "actor">): Promise<PersistenceActionResult> {
@@ -226,6 +426,16 @@ export async function appendAuditLogAction(projectId: string, event: Pick<AuditL
 
   revalidatePath(`/projects/${projectId}`);
   return { ok: true, mode: "supabase", message: "Audit event saved to Supabase." };
+}
+
+function parseBoundedInteger(value: string, fallback: number, min: number, max: number) {
+  const parsed = Number.parseInt(value, 10);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, parsed));
+}
+
+function sanitizeFileName(fileName: string) {
+  return fileName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 180);
 }
 
 async function appendAuditLog(projectId: string, action: string, details: string, userId: string, actor = "Author"): Promise<PersistenceActionResult> {

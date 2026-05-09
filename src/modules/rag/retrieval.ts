@@ -263,6 +263,7 @@ function mapRetrievalRow(row: {
   chunk_index: number;
   content: string;
   page_number?: number | null;
+  section_heading?: string | null;
   token_count?: number | null;
   embedding_status?: string | null;
   embedding_model?: string | null;
@@ -291,6 +292,7 @@ function mapRetrievalRow(row: {
       chunkIndex: row.chunk_index,
       content,
       pageNumber: row.page_number ?? undefined,
+      sectionHeading: row.section_heading ?? (typeof row.metadata?.section_heading === "string" ? row.metadata.section_heading : undefined),
       tokenCount: row.token_count ?? undefined,
       embeddingStatus: row.embedding_status === "Embedded" ? "Embedded" : row.embedding_status === "Failed" ? "Failed" : "Not embedded",
       embeddingModel: row.embedding_model ?? undefined,

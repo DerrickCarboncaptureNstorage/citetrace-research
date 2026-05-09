@@ -1,11 +1,14 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import {
   AlertTriangle,
+  ChevronDown,
   CheckCircle2,
   ClipboardCheck,
+  Database,
   FileText,
+  FileUp,
   History,
   LayoutDashboard,
   ListChecks,
@@ -21,11 +24,11 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Notice } from "@/components/ui/notice";
 import { formatDate } from "@/lib/utils";
-import type { AuditLogEvent, ChecklistItem, EvidenceItem, ManuscriptProject, RagPipelineStatus, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AuditLogEvent, ChecklistItem, DocumentChunk, EvidenceItem, ManuscriptProject, RagPipelineStatus, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 import { runDeterministicIntegrityReview } from "@/modules/integrity/integrity-checker";
 import { buildJournalChecklist } from "@/modules/journals/checklist";
 import type { JournalProfile } from "@/modules/core/types";
-import { appendAuditLogAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction } from "@/modules/persistence/actions";
+import { appendAuditLogAction, ingestSourceFileAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction } from "@/modules/persistence/actions";
 
 const tabs = ["Overview", "Source Library", "RAG Pipeline", "Journal Checklist", "Evidence Matrix", "Manuscript Sections", "Integrity Review", "Audit Log"] as const;
 type Tab = (typeof tabs)[number];
@@ -50,6 +53,7 @@ export function WorkspaceClient({
   initialSections,
   initialAuditEvents,
   initialSourceDocuments,
+  initialDocumentChunks,
   initialRagPipelineStatus,
   persistenceMode,
   persistenceNotice
@@ -60,6 +64,7 @@ export function WorkspaceClient({
   initialSections: ManuscriptSection[];
   initialAuditEvents: AuditLogEvent[];
   initialSourceDocuments: SourceDocument[];
+  initialDocumentChunks: DocumentChunk[];
   initialRagPipelineStatus: RagPipelineStatus;
   persistenceMode: PersistenceMode;
   persistenceNotice?: string;
@@ -69,11 +74,13 @@ export function WorkspaceClient({
   const [sections, setSections] = useState<ManuscriptSection[]>(initialSections);
   const [auditEvents, setAuditEvents] = useState<AuditLogEvent[]>(initialAuditEvents);
   const [sourceDocuments, setSourceDocuments] = useState<SourceDocument[]>(initialSourceDocuments);
+  const [documentChunks, setDocumentChunks] = useState<DocumentChunk[]>(initialDocumentChunks);
   const [statusMessage, setStatusMessage] = useState<string | null>(persistenceNotice ?? null);
   const [isPending, startTransition] = useTransition();
 
   const checklistItems = useMemo(() => buildJournalChecklist(profile, sections), [profile, sections]);
   const integrityIssues = useMemo(() => runDeterministicIntegrityReview({ evidenceItems, sections, checklistItems }), [evidenceItems, sections, checklistItems]);
+  const ragPipelineStatus = useMemo(() => deriveRagPipelineStatus(initialRagPipelineStatus, sourceDocuments, documentChunks), [initialRagPipelineStatus, sourceDocuments, documentChunks]);
 
   const addAudit = (action: string, details: string, persist = true) => {
     const event = { id: crypto.randomUUID(), action, actor: "Author", details, createdAt: new Date().toISOString(), projectId: project.id };
@@ -143,8 +150,8 @@ export function WorkspaceClient({
       </div>
       <div className="mt-6">
         {activeTab === "Overview" ? <Overview project={project} profile={profile} checklistItems={checklistItems} issueCount={integrityIssues.length} /> : null}
-        {activeTab === "Source Library" ? <SourceLibrary sources={sourceDocuments} setSources={setSourceDocuments} onAudit={addAudit} onSave={saveSources} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
-        {activeTab === "RAG Pipeline" ? <RagPipelinePanel status={initialRagPipelineStatus} sourceCount={sourceDocuments.length} persistenceMode={persistenceMode} /> : null}
+        {activeTab === "Source Library" ? <SourceLibrary projectId={project.id} sources={sourceDocuments} chunks={documentChunks} setSources={setSourceDocuments} setChunks={setDocumentChunks} onAudit={addAudit} onSave={saveSources} isSaving={isPending} startTransition={startTransition} setStatusMessage={setStatusMessage} persistenceMode={persistenceMode} /> : null}
+        {activeTab === "RAG Pipeline" ? <RagPipelinePanel status={ragPipelineStatus} sourceCount={sourceDocuments.length} persistenceMode={persistenceMode} /> : null}
         {activeTab === "Journal Checklist" ? <JournalChecklist items={checklistItems} /> : null}
         {activeTab === "Evidence Matrix" ? <EvidenceMatrix items={evidenceItems} setItems={setEvidenceItems} onAudit={addAudit} onSave={saveEvidence} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
         {activeTab === "Manuscript Sections" ? <SectionEditor sections={sections} setSections={setSections} onAudit={addAudit} onSave={saveSections} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
@@ -211,20 +218,34 @@ function Metric({ icon, label, value }: { icon: React.ReactElement; label: strin
 }
 
 function SourceLibrary({
+  projectId,
   sources,
+  chunks,
   setSources,
+  setChunks,
   onAudit,
   onSave,
   isSaving,
+  startTransition,
+  setStatusMessage,
   persistenceMode
 }: {
+  projectId: string;
   sources: SourceDocument[];
+  chunks: DocumentChunk[];
   setSources: (sources: SourceDocument[]) => void;
+  setChunks: (chunks: DocumentChunk[]) => void;
   onAudit: (action: string, details: string) => void;
   onSave: () => void;
   isSaving: boolean;
+  startTransition: React.TransitionStartFunction;
+  setStatusMessage: (message: string | null) => void;
   persistenceMode: PersistenceMode;
 }) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [expandedSourceId, setExpandedSourceId] = useState<string | null>(null);
+  const [chunkSize, setChunkSize] = useState(1200);
+  const [overlap, setOverlap] = useState(120);
   const [draft, setDraft] = useState<Omit<SourceDocument, "id" | "createdAt" | "updatedAt">>({
     title: "",
     authors: "",
@@ -235,7 +256,9 @@ function SourceLibrary({
     sourceType: "Manual",
     verificationStatus: "Unverified",
     authorVerified: false,
-    notes: ""
+    notes: "",
+    ingestionStatus: "Registered",
+    chunkCount: 0
   });
 
   const addSource = () => {
@@ -257,7 +280,9 @@ function SourceLibrary({
       sourceType: "Manual",
       verificationStatus: "Unverified",
       authorVerified: false,
-      notes: ""
+      notes: "",
+      ingestionStatus: "Registered",
+      chunkCount: 0
     });
     onAudit("source metadata added", "Manual source metadata row added for author verification.");
   };
@@ -266,11 +291,85 @@ function SourceLibrary({
     setSources(sources.map((source) => (source.id === id ? { ...source, ...patch, updatedAt: new Date().toISOString() } : source)));
   };
 
+  const uploadSource = () => {
+    const file = fileInputRef.current?.files?.[0];
+    if (!file) {
+      setStatusMessage("Choose a PDF, TXT, CSV, or Markdown/notes file before starting ingestion.");
+      return;
+    }
+
+    const formData = new FormData();
+    formData.set("file", file);
+    formData.set("title", draft.title);
+    formData.set("authors", draft.authors);
+    formData.set("year", draft.year);
+    formData.set("doi", draft.doi);
+    formData.set("url", draft.url);
+    formData.set("venue", draft.venue);
+    formData.set("notes", draft.notes);
+    formData.set("chunkSize", String(chunkSize));
+    formData.set("overlap", String(overlap));
+
+    startTransition(async () => {
+      const result = await ingestSourceFileAction(projectId, formData);
+      setStatusMessage(result.message);
+      if (result.data) {
+        const nextSource = result.data.source;
+        const nextChunks = result.data.chunks;
+        setSources([nextSource, ...sources.filter((source) => source.id !== nextSource.id)]);
+        setChunks([...nextChunks, ...chunks.filter((chunk) => chunk.sourceDocumentId !== nextSource.id)]);
+        onAudit("source ingestion run", `${file.name} processed with ${nextChunks.length} extracted chunks.`);
+        if (fileInputRef.current) {
+          fileInputRef.current.value = "";
+        }
+      }
+    });
+  };
+
   return (
     <div className="grid gap-5">
-      <Notice title="RAG not configured yet" tone="warning">
-        Source metadata can be saved and reviewed now. PDF parsing, dataset ingestion, embeddings, vector search, hybrid search, and context packet generation are interface-only in this phase.
+      <Notice title="Author verification required" tone="warning">
+        Uploaded text, CSV, and notes can be extracted and chunked for retrieval preparation. PDF extraction is intentionally gated until a reliable parser is configured; CiteTrace will not fake extracted PDF text.
       </Notice>
+
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-xl font-semibold">Upload and ingest source</h2>
+              <p className="mt-1 text-sm text-slate-600">Register a file, extract text where supported, and create retrieval-ready chunks without generating claims.</p>
+            </div>
+            <Badge tone={persistenceMode === "supabase" ? "good" : "warn"}>{persistenceMode === "supabase" ? "Supabase storage" : "Demo local processing"}</Badge>
+          </div>
+        </CardHeader>
+        <CardBody>
+          <div className="grid gap-4 lg:grid-cols-[1fr_0.8fr]">
+            <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4">
+              <FileUp className="h-6 w-6 text-mineral" />
+              <h3 className="mt-3 font-semibold text-ink">PDF, TXT, CSV, Markdown, or notes</h3>
+              <p className="mt-1 text-sm leading-6 text-slate-600">Text-based files are extracted and chunked. PDFs are uploaded/registered, then marked for review until PDF parsing is configured.</p>
+              <input ref={fileInputRef} className="mt-4 block w-full text-sm text-slate-700 file:mr-4 file:rounded-md file:border-0 file:bg-ink file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white" type="file" accept=".pdf,.txt,.csv,.md,.markdown,text/plain,text/csv,application/pdf" />
+            </div>
+            <div className="grid gap-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Chunk size">
+                  <input className={inputClass} type="number" min={300} max={4000} value={chunkSize} onChange={(event) => setChunkSize(Number(event.target.value))} />
+                </Field>
+                <Field label="Overlap">
+                  <input className={inputClass} type="number" min={0} max={Math.floor(chunkSize / 2)} value={overlap} onChange={(event) => setOverlap(Number(event.target.value))} />
+                </Field>
+              </div>
+              <Notice title="Responsible AI boundary" tone="safety">
+                Ingestion prepares source-grounded chunks only. It does not infer conclusions, draft manuscript claims, or validate citations.
+              </Notice>
+              <Button type="button" onClick={uploadSource} disabled={isSaving} className="w-full">
+                <Upload className="h-4 w-4" />
+                {isSaving ? "Processing..." : "Upload and chunk source"}
+              </Button>
+            </div>
+          </div>
+        </CardBody>
+      </Card>
 
       <Card>
         <CardHeader>
@@ -337,24 +436,6 @@ function SourceLibrary({
         </CardBody>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <h2 className="text-xl font-semibold">Upload placeholders</h2>
-          <p className="mt-1 text-sm text-slate-600">Storage and extraction are intentionally not active yet.</p>
-        </CardHeader>
-        <CardBody>
-          <div className="grid gap-3 md:grid-cols-4">
-            {["PDFs", "CSVs", "Notes", "Datasets"].map((label) => (
-              <div key={label} className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4">
-                <Upload className="h-5 w-5 text-mineral" />
-                <h3 className="mt-3 font-semibold text-ink">{label}</h3>
-                <p className="mt-1 text-sm leading-6 text-slate-600">Upload UI placeholder. No files are parsed or embedded in Phase 4.</p>
-              </div>
-            ))}
-          </div>
-        </CardBody>
-      </Card>
-
       {sources.length === 0 ? (
         <EmptyState title="No source metadata yet" description="Add author-verified source metadata manually. CiteTrace will not create source records on your behalf." />
       ) : (
@@ -366,9 +447,12 @@ function SourceLibrary({
                   <div>
                     <h3 className="text-lg font-semibold">{source.title || "Untitled source"}</h3>
                     <p className="mt-1 text-sm text-slate-600">{source.authors || "Authors not provided"}{source.year ? `, ${source.year}` : ""}</p>
+                    <p className="mt-1 text-xs text-slate-500">{source.fileName ? `${source.fileName}${source.fileSize ? ` - ${formatFileSize(source.fileSize)}` : ""}` : "Manual metadata record"}</p>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <Badge tone="info">{source.sourceType}</Badge>
+                    <Badge tone={ingestionTone(source.ingestionStatus)}>{source.ingestionStatus}</Badge>
+                    <Badge tone={source.chunkCount > 0 ? "good" : "neutral"}>{source.chunkCount} chunks</Badge>
                     <Badge tone={source.verificationStatus === "Verified" ? "good" : source.verificationStatus === "Rejected" ? "danger" : "warn"}>{source.verificationStatus}</Badge>
                     {source.authorVerified ? <Badge tone="good">Author verified</Badge> : <Badge tone="warn">Author review needed</Badge>}
                   </div>
@@ -389,9 +473,22 @@ function SourceLibrary({
                     <input className={inputClass} value={source.notes} onChange={(event) => updateSource(source.id, { notes: event.target.value })} />
                   </Field>
                 </div>
-                <div className="mt-4 flex justify-end">
-                  <Button type="button" variant="subtle" onClick={() => setSources(sources.filter((item) => item.id !== source.id))}>Remove source</Button>
+                <div className="mt-4 grid gap-3 rounded-md border border-slate-200 bg-white p-3 text-sm text-slate-600 sm:grid-cols-3">
+                  <div><strong className="text-ink">Last ingested:</strong> {source.lastIngestedAt ? formatDate(source.lastIngestedAt) : "Not ingested"}</div>
+                  <div><strong className="text-ink">Storage:</strong> {source.storagePath ? "Supabase Storage" : persistenceMode === "supabase" ? "Not stored" : "Demo/local"}</div>
+                  <div><strong className="text-ink">Embedding prep:</strong> {source.chunkCount > 0 ? "Ready for Phase 7" : "No chunks yet"}</div>
                 </div>
+                <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:justify-end">
+                  <Button type="button" variant="secondary" onClick={() => setExpandedSourceId(expandedSourceId === source.id ? null : source.id)}>
+                    <ChevronDown className={`h-4 w-4 transition ${expandedSourceId === source.id ? "rotate-180" : ""}`} />
+                    {expandedSourceId === source.id ? "Hide chunks" : "View chunks"}
+                  </Button>
+                  <Button type="button" variant="subtle" onClick={() => {
+                    setSources(sources.filter((item) => item.id !== source.id));
+                    setChunks(chunks.filter((chunk) => chunk.sourceDocumentId !== source.id));
+                  }}>Remove source</Button>
+                </div>
+                {expandedSourceId === source.id ? <DocumentChunksViewer chunks={chunks.filter((chunk) => chunk.sourceDocumentId === source.id)} /> : null}
               </CardBody>
             </Card>
           ))}
@@ -401,10 +498,53 @@ function SourceLibrary({
   );
 }
 
+function DocumentChunksViewer({ chunks }: { chunks: DocumentChunk[] }) {
+  if (chunks.length === 0) {
+    return (
+      <div className="mt-4">
+        <EmptyState title="No chunks for this source" description="Text chunks appear after supported source extraction and chunking completes." />
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-4 grid gap-3">
+      {chunks.map((chunk) => (
+        <div key={chunk.id} className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap gap-2">
+              <Badge tone="neutral">Chunk {chunk.chunkIndex + 1}</Badge>
+              {chunk.pageNumber ? <Badge tone="info">Page {chunk.pageNumber}</Badge> : null}
+              {chunk.sectionHeading ? <Badge tone="info">{chunk.sectionHeading}</Badge> : null}
+              <Badge tone={chunk.embeddingStatus === "Embedded" ? "good" : chunk.embeddingStatus === "Failed" ? "danger" : "warn"}>{chunk.embeddingStatus}</Badge>
+            </div>
+            <span className="text-xs text-slate-500">{chunk.tokenCount ?? "Unknown"} estimated tokens</span>
+          </div>
+          <p className="mt-3 max-h-36 overflow-auto whitespace-pre-wrap text-sm leading-6 text-slate-700">{chunk.content}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ingestionTone(status: SourceIngestionStatus): "good" | "warn" | "danger" | "neutral" | "info" {
+  if (status === "Chunked" || status === "Extracted" || status === "Uploaded") return "good";
+  if (status === "Failed") return "danger";
+  if (status === "Needs Review") return "warn";
+  if (status === "Registered") return "info";
+  return "neutral";
+}
+
+function formatFileSize(size: number) {
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 function RagPipelinePanel({ status, sourceCount, persistenceMode }: { status: RagPipelineStatus; sourceCount: number; persistenceMode: PersistenceMode }) {
   const rows = [
-    ["Source ingestion", status.ingestionStatus, `${sourceCount} source metadata records in the current workspace.`],
-    ["Chunking", status.chunkingStatus, `${status.chunkCount} document chunks represented in the retrieval model.`],
+    ["Source ingestion", status.ingestionStatus, `${sourceCount} source records with upload/extraction status tracking.`],
+    ["Chunking", status.chunkingStatus, `${status.chunkCount} document chunks prepared for Phase 7 embedding generation.`],
     ["Embeddings", status.embeddingStatus, `${status.embeddedChunkCount} embedded, ${status.unembeddedChunkCount} not embedded, ${status.failedEmbeddingCount} failed.`],
     ["Retrieval", status.retrievalStatus, "Vector, keyword, and hybrid retrieval interfaces are present; generation is disabled."]
   ] as const;
@@ -412,7 +552,7 @@ function RagPipelinePanel({ status, sourceCount, persistenceMode }: { status: Ra
   return (
     <div className="grid gap-5">
       <Notice title="LLM generation not enabled yet" tone="warning">
-        This panel tracks retrieval readiness only. CiteTrace does not generate manuscript claims, citations, or narrative text from RAG in Phase 5.
+        This panel tracks ingestion, chunking, embedding, and retrieval readiness only. CiteTrace does not generate manuscript claims, citations, or narrative text from RAG in Phase 6.
       </Notice>
 
       <div className="grid gap-4 md:grid-cols-4">
@@ -424,7 +564,7 @@ function RagPipelinePanel({ status, sourceCount, persistenceMode }: { status: Ra
 
       <Card>
         <CardHeader>
-          <h2 className="text-xl font-semibold">RAG pipeline readiness</h2>
+          <h2 className="flex items-center gap-2 text-xl font-semibold"><Database className="h-5 w-5 text-mineral" /> RAG pipeline readiness</h2>
           <p className="mt-1 text-sm text-slate-600">Foundation status for ingestion, chunking, embeddings, and retrieval.</p>
         </CardHeader>
         <CardBody>
@@ -472,6 +612,26 @@ function RagMetric({ label, value }: { label: string; value: number }) {
       </CardBody>
     </Card>
   );
+}
+
+function deriveRagPipelineStatus(base: RagPipelineStatus, sources: SourceDocument[], chunks: DocumentChunk[]): RagPipelineStatus {
+  const embeddedChunkCount = chunks.filter((chunk) => chunk.embeddingStatus === "Embedded").length;
+  const failedEmbeddingCount = chunks.filter((chunk) => chunk.embeddingStatus === "Failed").length;
+  const anyFailedSource = sources.some((source) => source.ingestionStatus === "Failed");
+  const anyExtractedSource = sources.some((source) => source.ingestionStatus === "Extracted" || source.ingestionStatus === "Chunked");
+  const anyChunkedSource = sources.some((source) => source.ingestionStatus === "Chunked") || chunks.length > 0;
+
+  return {
+    ...base,
+    sourceCount: sources.length,
+    chunkCount: chunks.length,
+    embeddedChunkCount,
+    unembeddedChunkCount: chunks.length - embeddedChunkCount - failedEmbeddingCount,
+    failedEmbeddingCount,
+    ingestionStatus: anyFailedSource ? "Failed" : anyExtractedSource ? "Completed" : sources.length > 0 ? "Queued" : base.ingestionStatus,
+    chunkingStatus: anyChunkedSource ? "Completed" : anyFailedSource ? "Failed" : sources.length > 0 ? "Queued" : base.chunkingStatus,
+    embeddingStatus: embeddedChunkCount > 0 ? "Completed" : chunks.length > 0 ? "Queued" : base.embeddingStatus
+  };
 }
 
 function JournalChecklist({ items }: { items: ChecklistItem[] }) {

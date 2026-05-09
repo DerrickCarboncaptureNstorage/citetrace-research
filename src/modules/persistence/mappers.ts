@@ -1,4 +1,4 @@
-import type { AuditLogEvent, DocumentChunk, EvidenceItem, ManuscriptProject, ManuscriptSection, ProjectStatus, RagRun, RagRunStatus, ReviewStatus, SourceDocument, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AuditLogEvent, DocumentChunk, EvidenceItem, ManuscriptProject, ManuscriptSection, ProjectStatus, RagRun, RagRunStatus, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 
 type ProjectRow = {
   id: string;
@@ -69,6 +69,12 @@ type SourceDocumentRow = {
   author_verified: boolean;
   notes?: string | null;
   storage_path?: string | null;
+  file_name?: string | null;
+  file_mime_type?: string | null;
+  file_size?: number | null;
+  ingestion_status?: string | null;
+  chunk_count?: number | null;
+  last_ingested_at?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -81,6 +87,7 @@ type DocumentChunkRow = {
   chunk_index: number;
   content: string;
   page_number?: number | null;
+  section_heading?: string | null;
   token_count?: number | null;
   embedding_status?: string | null;
   embedding_model?: string | null;
@@ -179,6 +186,12 @@ export function mapSourceDocument(row: SourceDocumentRow): SourceDocument {
     authorVerified: row.author_verified,
     notes: row.notes ?? "",
     storagePath: row.storage_path ?? undefined,
+    fileName: row.file_name ?? undefined,
+    fileMimeType: row.file_mime_type ?? undefined,
+    fileSize: row.file_size ?? undefined,
+    ingestionStatus: normalizeIngestionStatus(row.ingestion_status),
+    chunkCount: row.chunk_count ?? 0,
+    lastIngestedAt: row.last_ingested_at ?? undefined,
     createdAt: row.created_at,
     updatedAt: row.updated_at
   };
@@ -193,6 +206,7 @@ export function mapDocumentChunk(row: DocumentChunkRow): DocumentChunk {
     chunkIndex: row.chunk_index,
     content: row.content,
     pageNumber: row.page_number ?? undefined,
+    sectionHeading: row.section_heading ?? (typeof row.metadata?.section_heading === "string" ? row.metadata.section_heading : undefined),
     tokenCount: row.token_count ?? undefined,
     embeddingStatus: row.embedding_status === "Embedded" ? "Embedded" : row.embedding_status === "Failed" ? "Failed" : "Not embedded",
     embeddingModel: row.embedding_model ?? undefined,
@@ -200,6 +214,14 @@ export function mapDocumentChunk(row: DocumentChunkRow): DocumentChunk {
     metadata: row.metadata ?? {},
     createdAt: row.created_at
   };
+}
+
+function normalizeIngestionStatus(value?: string | null): SourceIngestionStatus {
+  if (value === "Registered" || value === "Uploaded" || value === "Extracted" || value === "Chunked" || value === "Failed" || value === "Needs Review") {
+    return value;
+  }
+
+  return "Registered";
 }
 
 export function mapRagRun(row: RagRunRow): RagRun {

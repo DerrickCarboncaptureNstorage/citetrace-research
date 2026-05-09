@@ -69,6 +69,7 @@ supabase/migrations/0002_persistence_foundation.sql
 supabase/migrations/0003_auth_and_audit_policies.sql
 supabase/migrations/0004_source_library_rag_foundation.sql
 supabase/migrations/0005_embeddings_pgvector_retrieval.sql
+supabase/migrations/0006_source_ingestion_upload_chunking.sql
 ```
 
 The schema is RLS-ready. User-owned tables include `user_id` fields and policies that scope access to `auth.uid()`.
@@ -106,7 +107,7 @@ Phase 4 adds the source library and RAG data model foundation:
 - typed ingestion service interfaces for text extraction, metadata extraction, and chunking
 - typed retrieval service interfaces for embeddings, vector search, hybrid search, and context packet generation
 
-RAG is not configured yet. The MVP does not parse files, call LLMs, generate claims, or invent citations. All generation-facing service implementations return explicit not-configured messages until real ingestion and retrieval integrations are added.
+RAG generation is not configured yet. The MVP does not call LLMs, generate claims, or invent citations. Generation-facing service implementations return explicit not-configured messages until real retrieval and drafting integrations are added.
 
 ## Embeddings And Retrieval Foundation
 
@@ -123,6 +124,24 @@ Phase 5 adds an embeddings and pgvector retrieval foundation:
 - RAG Pipeline workspace panel
 
 This phase does not call drafting LLMs, generate manuscript claims, or invent citations. Context packets are retrieval inputs only and must be author-verified against original sources before any manuscript use.
+
+## Source Ingestion And Chunking
+
+Phase 6 adds a real ingestion foundation:
+
+- source upload workflow for TXT, CSV, Markdown/notes, and PDF registration
+- Supabase Storage upload to the private `source-documents` bucket when Supabase and authentication are available
+- safe demo fallback that extracts/chunks locally for the current browser session when Supabase is not configured
+- deterministic text extraction for plain text and Markdown/notes
+- CSV row/header rendering as plain text without inferring scientific conclusions
+- PDF extraction boundary: PDFs can be registered/uploaded, but text extraction returns a clear parser-not-configured message
+- configurable chunk size and overlap
+- persisted `document_chunks` with source id, chunk index, page number when available, section heading when detected, estimated token count, and embedding status
+- source ingestion status tracking: Registered, Uploaded, Extracted, Chunked, Failed, and Needs Review
+- chunk viewer inside the Source Library
+- RAG Pipeline status derived from source and chunk progress
+
+Phase 6 prepares chunks for Phase 7 embedding generation. It does not call drafting LLMs, generate manuscript claims, infer findings from uploaded data, or invent citations.
 
 ## Project Structure
 
@@ -151,7 +170,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Project workspace with Overview, Journal Checklist, Evidence Matrix, Manuscript Sections, Integrity Review, and Audit Log
 - Editable evidence matrix with authenticated Supabase save action and local fallback when env vars are absent
 - Editable section-based manuscript editor with authenticated Supabase save action and local fallback when env vars are absent
-- Source Library tab with manual source metadata and upload placeholders
+- Source Library tab with manual source metadata, real text/CSV/Markdown ingestion, PDF registration boundary, and chunk viewer
 - RAG Pipeline tab with ingestion, chunking, embedding, retrieval, and last-run status
 - Deterministic integrity review that flags unsupported evidence, missing identifiers, weak evidence, empty sections, missing required statements, missing checklist items, and unapproved sections
 - Multi-agent TypeScript skeleton for LiteratureAgent, EvidenceAgent, DraftingAgent, IntegrityAgent, and JournalComplianceAgent
@@ -160,9 +179,9 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 
 - Full organization/team membership is not implemented yet.
 - Email confirmation behavior depends on the Supabase Auth project settings.
-- No PDF ingestion, DOI lookup, drafting LLM, citation verification, or export pipeline is implemented yet.
-- Embedding and retrieval interfaces exist, but no UI action currently launches ingestion or embedding jobs.
-- Source upload controls are placeholders and do not parse or store files yet.
+- PDF text extraction is not configured yet; uploaded PDFs are registered and clearly marked for review.
+- DOI lookup, drafting LLM, citation verification, and export pipeline are not implemented yet.
+- Embedding and retrieval interfaces exist, but no UI action currently launches embedding jobs.
 - Agent classes intentionally return: `Not implemented in MVP. Requires RAG/LLM integration.`
 - Journal profiles are starter templates and must be verified against each journal's current author instructions.
 - The integrity review is deterministic and should not be treated as a full AI review.

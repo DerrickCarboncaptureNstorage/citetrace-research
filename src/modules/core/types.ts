@@ -6,6 +6,7 @@ export type ClaimType = "Direct evidence" | "Inference" | "Background" | "Author
 export type IssueSeverity = "High" | "Medium" | "Low";
 export type SourceType = "PDF" | "Dataset" | "Notes" | "Web" | "DOI" | "Manual";
 export type SourceVerificationStatus = "Unverified" | "Needs Review" | "Verified" | "Rejected";
+export type SourceIngestionStatus = "Registered" | "Uploaded" | "Extracted" | "Chunked" | "Failed" | "Needs Review";
 export type RagRunStatus = "Not configured" | "Queued" | "Running" | "Completed" | "Failed";
 export type EmbeddingStatus = "Not embedded" | "Embedded" | "Failed";
 
@@ -118,6 +119,12 @@ export type SourceDocument = {
   authorVerified: boolean;
   notes: string;
   storagePath?: string;
+  fileName?: string;
+  fileMimeType?: string;
+  fileSize?: number;
+  ingestionStatus: SourceIngestionStatus;
+  chunkCount: number;
+  lastIngestedAt?: string;
   createdAt: string;
   updatedAt: string;
 };
@@ -130,6 +137,7 @@ export type DocumentChunk = {
   chunkIndex: number;
   content: string;
   pageNumber?: number;
+  sectionHeading?: string;
   tokenCount?: number;
   embeddingStatus: EmbeddingStatus;
   embeddingModel?: string;
