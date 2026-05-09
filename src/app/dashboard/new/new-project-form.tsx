@@ -1,13 +1,15 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
 import { Notice } from "@/components/ui/notice";
 import { journalProfiles } from "@/modules/journals/profiles";
+import { createProjectAction } from "@/modules/persistence/actions";
 import { newProjectSchema, type NewProjectInput } from "@/modules/projects/schemas";
 
 const inputClass = "mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-mineral focus:ring-2 focus:ring-cyan-100";
@@ -15,6 +17,9 @@ const labelClass = "text-sm font-medium text-ink";
 
 export function NewProjectForm() {
   const [created, setCreated] = useState<NewProjectInput | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+  const router = useRouter();
   const {
     register,
     handleSubmit,
@@ -40,7 +45,24 @@ export function NewProjectForm() {
             <p className="mt-2">Supabase persistence is prepared in the schema and service structure, but this MVP form does not write to a database yet.</p>
           </div>
         ) : null}
-        <form className="grid gap-5" onSubmit={handleSubmit((values) => setCreated(values))}>
+        {message ? (
+          <div className="mb-6 rounded-md border border-cyan-200 bg-cyan-50 p-4 text-sm text-cyan-950">
+            {message}
+          </div>
+        ) : null}
+        <form
+          className="grid gap-5"
+          onSubmit={handleSubmit((values) => {
+            setCreated(values);
+            startTransition(async () => {
+              const result = await createProjectAction(values);
+              setMessage(result.message);
+              if (result.ok && result.data) {
+                router.push(`/projects/${result.data.id}`);
+              }
+            });
+          })}
+        >
           <Field label="Manuscript title" error={errors.title?.message}>
             <input className={inputClass} {...register("title")} />
           </Field>
@@ -91,7 +113,9 @@ export function NewProjectForm() {
               </select>
             </Field>
           </div>
-          <Button type="submit" className="w-full sm:w-fit">Create local MVP project</Button>
+          <Button type="submit" className="w-full sm:w-fit" disabled={isPending}>
+            {isPending ? "Creating..." : "Create project"}
+          </Button>
         </form>
       </CardBody>
     </Card>

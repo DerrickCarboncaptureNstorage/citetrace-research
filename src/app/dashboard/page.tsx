@@ -8,11 +8,13 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Notice } from "@/components/ui/notice";
 import { formatDate } from "@/lib/utils";
-import { mockProjects } from "@/modules/projects/mock-data";
+import { listProjects } from "@/modules/persistence/projects-repository";
 
-export default function DashboardPage() {
-  const draftingCount = mockProjects.filter((project) => project.status === "Drafting").length;
-  const planningCount = mockProjects.filter((project) => project.status === "Planning").length;
+export default async function DashboardPage() {
+  const projectsResult = await listProjects();
+  const projects = projectsResult.data;
+  const draftingCount = projects.filter((project) => project.status === "Drafting").length;
+  const planningCount = projects.filter((project) => project.status === "Planning").length;
 
   return (
     <AppShell>
@@ -22,7 +24,7 @@ export default function DashboardPage() {
           <div>
             <Badge tone="info">Authentication-ready MVP workspace</Badge>
             <h1 className="mt-3 text-3xl font-semibold text-ink">Manuscript projects</h1>
-            <p className="mt-2 max-w-2xl text-slate-600">Create and review journal-specific manuscript workspaces. Mock data is used until Supabase persistence is enabled.</p>
+            <p className="mt-2 max-w-2xl text-slate-600">Create and review journal-specific manuscript workspaces. Supabase is used when configured, with safe demo fallback otherwise.</p>
           </div>
           <ButtonLink href="/dashboard/new" className="w-full sm:w-auto">
             <FilePlus2 className="h-4 w-4" />
@@ -32,7 +34,7 @@ export default function DashboardPage() {
 
         <div className="mt-8 grid gap-4 sm:grid-cols-3">
           {[
-            ["Active projects", mockProjects.length],
+            ["Active projects", projects.length],
             ["Drafting", draftingCount],
             ["Planning", planningCount]
           ].map(([label, value]) => (
@@ -46,11 +48,11 @@ export default function DashboardPage() {
         </div>
 
         <Notice title="MVP data state" tone="info" className="mt-6">
-          This dashboard is wired to realistic mock project data. Supabase persistence is prepared in the architecture but not yet enabled.
+          {projectsResult.mode === "supabase" ? "Projects are loading from Supabase." : projectsResult.notice}
         </Notice>
 
         <div className="mt-8">
-          {mockProjects.length === 0 ? (
+          {projects.length === 0 ? (
             <EmptyState
               title="No manuscript projects yet"
               description="Create a project shell before adding evidence, journal requirements, and manuscript sections."
@@ -58,7 +60,7 @@ export default function DashboardPage() {
             />
           ) : (
             <div className="grid gap-5 md:grid-cols-2">
-              {mockProjects.map((project) => (
+              {projects.map((project) => (
                 <Card key={project.id} className="transition hover:-translate-y-0.5 hover:border-mineral/40">
                   <CardHeader>
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">

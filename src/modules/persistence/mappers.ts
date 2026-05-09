@@ -1,0 +1,116 @@
+import type { AuditLogEvent, EvidenceItem, ManuscriptProject, ManuscriptSection, ProjectStatus, ReviewStatus } from "@/modules/core/types";
+
+type ProjectRow = {
+  id: string;
+  user_id?: string | null;
+  title: string;
+  research_field: string;
+  article_type: string;
+  abstract_or_idea?: string | null;
+  target_journal: string;
+  journal_profile_id?: string | null;
+  journal_profile_key?: string | null;
+  keywords?: string[] | null;
+  status: string;
+  created_at: string;
+  updated_at: string;
+};
+
+type EvidenceRow = {
+  id: string;
+  user_id?: string | null;
+  project_id: string;
+  claim: string;
+  source_title: string;
+  authors: string;
+  year?: string | null;
+  doi_or_url?: string | null;
+  evidence_excerpt?: string | null;
+  evidence_strength: EvidenceItem["evidenceStrength"];
+  claim_type: EvidenceItem["claimType"];
+  needs_author_review: boolean;
+  notes?: string | null;
+};
+
+type SectionRow = {
+  id: string;
+  user_id?: string | null;
+  project_id: string;
+  section_name: string;
+  draft_text: string;
+  linked_evidence_count: number;
+  unsupported_claim_count: number;
+  author_review_status: string;
+  updated_at: string;
+};
+
+type AuditRow = {
+  id: string;
+  user_id?: string | null;
+  project_id?: string | null;
+  action: string;
+  actor: string;
+  details?: string | null;
+  created_at: string;
+};
+
+export function mapProject(row: ProjectRow): ManuscriptProject {
+  return {
+    id: row.id,
+    userId: row.user_id ?? undefined,
+    title: row.title,
+    researchField: row.research_field,
+    articleType: row.article_type,
+    abstractOrIdea: row.abstract_or_idea ?? "",
+    targetJournal: row.target_journal,
+    journalProfileId: row.journal_profile_key ?? row.journal_profile_id ?? "generic-academic",
+    keywords: row.keywords ?? [],
+    status: row.status as ProjectStatus,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+export function mapEvidenceItem(row: EvidenceRow): EvidenceItem {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    userId: row.user_id ?? undefined,
+    claim: row.claim,
+    sourceTitle: row.source_title,
+    authors: row.authors,
+    year: row.year ?? "",
+    doiOrUrl: row.doi_or_url ?? "",
+    evidenceExcerpt: row.evidence_excerpt ?? "",
+    evidenceStrength: row.evidence_strength,
+    claimType: row.claim_type,
+    needsAuthorReview: row.needs_author_review,
+    notes: row.notes ?? ""
+  };
+}
+
+export function mapSection(row: SectionRow): ManuscriptSection {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    userId: row.user_id ?? undefined,
+    name: row.section_name,
+    draftText: row.draft_text,
+    linkedEvidenceCount: row.linked_evidence_count,
+    unsupportedClaimCount: row.unsupported_claim_count,
+    authorReviewStatus: row.author_review_status as ReviewStatus,
+    lastUpdated: row.updated_at
+  };
+}
+
+export function mapAuditEvent(row: AuditRow): AuditLogEvent {
+  return {
+    id: row.id,
+    projectId: row.project_id ?? undefined,
+    userId: row.user_id ?? undefined,
+    action: row.action,
+    actor: row.actor,
+    details: row.details ?? "",
+    createdAt: row.created_at
+  };
+}

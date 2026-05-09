@@ -25,6 +25,7 @@ export type JournalProfile = {
 
 export type ManuscriptProject = {
   id: string;
+  userId?: string;
   title: string;
   researchField: string;
   articleType: string;
@@ -47,6 +48,8 @@ export type ChecklistItem = {
 
 export type EvidenceItem = {
   id: string;
+  projectId?: string;
+  userId?: string;
   claim: string;
   sourceTitle: string;
   authors: string;
@@ -61,6 +64,8 @@ export type EvidenceItem = {
 
 export type ManuscriptSection = {
   id: string;
+  projectId?: string;
+  userId?: string;
   name: string;
   draftText: string;
   linkedEvidenceCount: number;
@@ -79,6 +84,8 @@ export type IntegrityIssue = {
 
 export type AuditLogEvent = {
   id: string;
+  projectId?: string;
+  userId?: string;
   action: string;
   actor: string;
   details: string;
@@ -90,4 +97,12 @@ export type AgentResult<T = unknown> = {
   status: "not_implemented" | "completed";
   message: string;
   data: T | null;
+};
+
+export type PersistenceMode = "supabase" | "mock";
+
+export type PersistenceResult<T> = {
+  data: T;
+  mode: PersistenceMode;
+  notice?: string;
 };

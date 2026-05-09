@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -19,11 +19,11 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Notice } from "@/components/ui/notice";
 import { formatDate } from "@/lib/utils";
-import type { AuditLogEvent, ChecklistItem, EvidenceItem, ManuscriptProject, ManuscriptSection, ReviewStatus } from "@/modules/core/types";
+import type { AuditLogEvent, ChecklistItem, EvidenceItem, ManuscriptProject, ManuscriptSection, PersistenceMode, ReviewStatus } from "@/modules/core/types";
 import { runDeterministicIntegrityReview } from "@/modules/integrity/integrity-checker";
 import { buildJournalChecklist } from "@/modules/journals/checklist";
 import type { JournalProfile } from "@/modules/core/types";
-import { initialEvidenceItems, initialManuscriptSections, mockAuditEvents } from "@/modules/projects/mock-data";
+import { appendAuditLogAction, saveEvidenceItemsAction, saveManuscriptSectionsAction } from "@/modules/persistence/actions";
 
 const tabs = ["Overview", "Journal Checklist", "Evidence Matrix", "Manuscript Sections", "Integrity Review", "Audit Log"] as const;
 type Tab = (typeof tabs)[number];
@@ -39,24 +39,74 @@ const tabIcons: Record<Tab, React.ComponentType<{ className?: string }>> = {
 
 const inputClass = "w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-mineral focus:ring-2 focus:ring-cyan-100";
 
-export function WorkspaceClient({ project, profile }: { project: ManuscriptProject; profile: JournalProfile }) {
+export function WorkspaceClient({
+  project,
+  profile,
+  initialEvidenceItems,
+  initialSections,
+  initialAuditEvents,
+  persistenceMode,
+  persistenceNotice
+}: {
+  project: ManuscriptProject;
+  profile: JournalProfile;
+  initialEvidenceItems: EvidenceItem[];
+  initialSections: ManuscriptSection[];
+  initialAuditEvents: AuditLogEvent[];
+  persistenceMode: PersistenceMode;
+  persistenceNotice?: string;
+}) {
   const [activeTab, setActiveTab] = useState<Tab>("Overview");
   const [evidenceItems, setEvidenceItems] = useState<EvidenceItem[]>(initialEvidenceItems);
-  const [sections, setSections] = useState<ManuscriptSection[]>(initialManuscriptSections);
-  const [auditEvents, setAuditEvents] = useState<AuditLogEvent[]>(mockAuditEvents);
+  const [sections, setSections] = useState<ManuscriptSection[]>(initialSections);
+  const [auditEvents, setAuditEvents] = useState<AuditLogEvent[]>(initialAuditEvents);
+  const [statusMessage, setStatusMessage] = useState<string | null>(persistenceNotice ?? null);
+  const [isPending, startTransition] = useTransition();
 
   const checklistItems = useMemo(() => buildJournalChecklist(profile, sections), [profile, sections]);
   const integrityIssues = useMemo(() => runDeterministicIntegrityReview({ evidenceItems, sections, checklistItems }), [evidenceItems, sections, checklistItems]);
 
-  const addAudit = (action: string, details: string) => {
+  const addAudit = (action: string, details: string, persist = true) => {
+    const event = { id: crypto.randomUUID(), action, actor: "Author", details, createdAt: new Date().toISOString(), projectId: project.id };
     setAuditEvents((events) => [
-      { id: `audit-${Date.now()}`, action, actor: "Author", details, createdAt: new Date().toISOString() },
+      event,
       ...events
     ]);
+    if (persist && persistenceMode === "supabase") {
+      startTransition(async () => {
+        const result = await appendAuditLogAction(project.id, event);
+        if (!result.ok) {
+          setStatusMessage(result.message);
+        }
+      });
+    }
+  };
+
+  const saveEvidence = () => {
+    startTransition(async () => {
+      const result = await saveEvidenceItemsAction(project.id, evidenceItems);
+      setStatusMessage(result.message);
+      if (result.ok) {
+        addAudit("evidence items saved", "Evidence matrix saved.", false);
+      }
+    });
+  };
+
+  const saveSections = () => {
+    startTransition(async () => {
+      const result = await saveManuscriptSectionsAction(project.id, sections);
+      setStatusMessage(result.message);
+      if (result.ok) {
+        addAudit("manuscript sections saved", "Manuscript sections saved.", false);
+      }
+    });
   };
 
   return (
     <div>
+      <Notice title={persistenceMode === "supabase" ? "Supabase persistence" : "Demo fallback mode"} tone={persistenceMode === "supabase" ? "safety" : "info"} className="mb-5">
+        {statusMessage ?? (persistenceMode === "supabase" ? "This workspace loaded from Supabase." : "Supabase is unavailable; changes are local to this MVP session.")}
+      </Notice>
       <div className="sticky top-[121px] z-20 -mx-4 overflow-x-auto border-y border-slate-200 bg-paper/95 px-4 py-2 backdrop-blur sm:top-[73px] sm:mx-0 sm:rounded-lg sm:border sm:bg-white">
         {tabs.map((tab) => {
           const Icon = tabIcons[tab];
@@ -75,8 +125,8 @@ export function WorkspaceClient({ project, profile }: { project: ManuscriptProje
       <div className="mt-6">
         {activeTab === "Overview" ? <Overview project={project} profile={profile} checklistItems={checklistItems} issueCount={integrityIssues.length} /> : null}
         {activeTab === "Journal Checklist" ? <JournalChecklist items={checklistItems} /> : null}
-        {activeTab === "Evidence Matrix" ? <EvidenceMatrix items={evidenceItems} setItems={setEvidenceItems} onAudit={addAudit} /> : null}
-        {activeTab === "Manuscript Sections" ? <SectionEditor sections={sections} setSections={setSections} onAudit={addAudit} /> : null}
+        {activeTab === "Evidence Matrix" ? <EvidenceMatrix items={evidenceItems} setItems={setEvidenceItems} onAudit={addAudit} onSave={saveEvidence} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
+        {activeTab === "Manuscript Sections" ? <SectionEditor sections={sections} setSections={setSections} onAudit={addAudit} onSave={saveSections} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
         {activeTab === "Integrity Review" ? <IntegrityReview issues={integrityIssues} /> : null}
         {activeTab === "Audit Log" ? <AuditLog events={auditEvents} /> : null}
       </div>
@@ -169,10 +219,24 @@ function JournalChecklist({ items }: { items: ChecklistItem[] }) {
   );
 }
 
-function EvidenceMatrix({ items, setItems, onAudit }: { items: EvidenceItem[]; setItems: (items: EvidenceItem[]) => void; onAudit: (action: string, details: string) => void }) {
+function EvidenceMatrix({
+  items,
+  setItems,
+  onAudit,
+  onSave,
+  isSaving,
+  persistenceMode
+}: {
+  items: EvidenceItem[];
+  setItems: (items: EvidenceItem[]) => void;
+  onAudit: (action: string, details: string) => void;
+  onSave: () => void;
+  isSaving: boolean;
+  persistenceMode: PersistenceMode;
+}) {
   const update = (id: string, patch: Partial<EvidenceItem>) => setItems(items.map((item) => (item.id === id ? { ...item, ...patch } : item)));
   const addRow = () => {
-    setItems([...items, { id: `evidence-${Date.now()}`, claim: "", sourceTitle: "", authors: "", year: "", doiOrUrl: "", evidenceExcerpt: "", evidenceStrength: "Unsupported", claimType: "Direct evidence", needsAuthorReview: true, notes: "" }]);
+    setItems([...items, { id: crypto.randomUUID(), projectId: undefined, claim: "", sourceTitle: "", authors: "", year: "", doiOrUrl: "", evidenceExcerpt: "", evidenceStrength: "Unsupported", claimType: "Direct evidence", needsAuthorReview: true, notes: "" }]);
     onAudit("evidence item added", "Blank evidence row added for author verification.");
   };
 
@@ -184,7 +248,12 @@ function EvidenceMatrix({ items, setItems, onAudit }: { items: EvidenceItem[]; s
             <h2 className="text-xl font-semibold">Evidence matrix</h2>
             <p className="mt-1 text-sm text-slate-600">Add only author-verified sources. Blank rows stay visibly unsupported until evidence is supplied.</p>
           </div>
-          <Button type="button" onClick={addRow} className="w-full sm:w-auto"><Plus className="h-4 w-4" /> Add row</Button>
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+            <Button type="button" variant="secondary" onClick={onSave} disabled={isSaving} className="w-full sm:w-auto">
+              {isSaving ? "Saving..." : persistenceMode === "supabase" ? "Save to Supabase" : "Save local changes"}
+            </Button>
+            <Button type="button" onClick={addRow} className="w-full sm:w-auto"><Plus className="h-4 w-4" /> Add row</Button>
+          </div>
         </div>
       </CardHeader>
       <CardBody>
@@ -253,13 +322,32 @@ function EvidenceMatrix({ items, setItems, onAudit }: { items: EvidenceItem[]; s
   );
 }
 
-function SectionEditor({ sections, setSections, onAudit }: { sections: ManuscriptSection[]; setSections: (sections: ManuscriptSection[]) => void; onAudit: (action: string, details: string) => void }) {
+function SectionEditor({
+  sections,
+  setSections,
+  onAudit,
+  onSave,
+  isSaving,
+  persistenceMode
+}: {
+  sections: ManuscriptSection[];
+  setSections: (sections: ManuscriptSection[]) => void;
+  onAudit: (action: string, details: string) => void;
+  onSave: () => void;
+  isSaving: boolean;
+  persistenceMode: PersistenceMode;
+}) {
   const update = (id: string, patch: Partial<ManuscriptSection>) => {
     setSections(sections.map((section) => (section.id === id ? { ...section, ...patch, lastUpdated: new Date().toISOString() } : section)));
   };
 
   return (
     <div className="grid gap-5">
+      <div className="flex justify-end">
+        <Button type="button" variant="secondary" onClick={onSave} disabled={isSaving} className="w-full sm:w-auto">
+          {isSaving ? "Saving..." : persistenceMode === "supabase" ? "Save sections to Supabase" : "Save local changes"}
+        </Button>
+      </div>
       {sections.map((section) => (
         <Card key={section.id}>
           <CardHeader>

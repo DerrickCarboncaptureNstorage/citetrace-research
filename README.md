@@ -1,7 +1,3 @@
-<<<<<<< HEAD
-# citetrace-research
-CiteTrace Research is an evidence-traceable, journal-specific research manuscript co-pilot for CCUS, geoscience, environmental science, and energy-transition researchers.  It helps authors turn verified literature, uploaded papers, research notes, datasets, and journal requirements into a structured, author-reviewed manuscript
-=======
 # CiteTrace Research
 
 CiteTrace Research is a standalone SaaS MVP for evidence-traceable, journal-specific manuscript drafting workflows in CCUS, geoscience, environmental science, and energy-transition research.
@@ -17,7 +13,7 @@ This is not an academic cheating tool, AI detector bypass tool, or automated pap
 - Tailwind CSS
 - React Hook Form
 - Zod validation
-- Supabase client setup, SQL migration, and RLS-ready schema
+- Supabase client setup, SQL migrations, and RLS-ready schema
 - Vitest for focused service tests
 - Modular monolith structure designed for later service extraction
 
@@ -51,36 +47,38 @@ SUPABASE_SERVICE_ROLE_KEY=
 
 Do not commit real secrets.
 
-## Supabase Setup
+## Supabase Persistence
 
-1. Create a Supabase project.
-2. Apply `supabase/migrations/0001_initial_schema.sql`.
-3. Configure auth providers.
-4. Set environment variables in `.env.local`.
-5. Replace MVP mock persistence with repository functions using `src/lib/supabase/client.ts`.
+Phase 2 adds a typed Supabase persistence foundation for:
 
-The schema includes:
+- manuscript projects
+- evidence items
+- manuscript sections
+- audit log events
 
-- `manuscript_projects`
-- `journal_profiles`
-- `evidence_items`
-- `manuscript_sections`
-- `integrity_reviews`
-- `audit_logs`
+The app uses Supabase when environment variables and an authenticated user are available. If Supabase is not configured, unavailable, or auth is not ready, the app remains usable with safe demo fallback data and visible notices.
 
-Tables include timestamps, status fields, useful JSONB fields, indexes, and RLS policies/comments for user-scoped access.
+Apply migrations in order:
+
+```text
+supabase/migrations/0001_initial_schema.sql
+supabase/migrations/0002_persistence_foundation.sql
+```
+
+The schema is RLS-ready. User-owned tables include `user_id` fields and policies that scope access to `auth.uid()`. Authentication UI and session-aware route protection are intentionally left for the next phase.
 
 ## Project Structure
 
 ```text
 src/app                     Next.js routes
 src/components              Reusable layout and UI components
-src/lib                     Shared utilities and Supabase client setup
+src/lib                     Shared utilities and Supabase clients
 src/modules/agents          Future multi-agent skeleton
 src/modules/core            Shared product/domain types
 src/modules/integrity       Deterministic MVP integrity checker
 src/modules/journals        Journal profile data and checklist builder
-src/modules/projects        Mock project data and form schemas
+src/modules/persistence     Typed Supabase repositories, mappers, and server actions
+src/modules/projects        Mock fallback project data and form schemas
 supabase/migrations         Database migration files
 ```
 
@@ -89,19 +87,19 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 ## MVP Features
 
 - Enterprise-grade landing page with research integrity language
-- Dashboard with manuscript project cards
-- Validated new project form
+- Dashboard with Supabase-backed project loading and demo fallback
+- Validated new project form with persistence action scaffold
 - Journal profile templates for Elsevier-style, Springer Nature-style, and generic academic journals
 - Project workspace with Overview, Journal Checklist, Evidence Matrix, Manuscript Sections, Integrity Review, and Audit Log
-- Editable local-state evidence matrix
-- Editable section-based manuscript editor
+- Editable evidence matrix with Supabase save action and local fallback
+- Editable section-based manuscript editor with Supabase save action and local fallback
 - Deterministic integrity review that flags unsupported evidence, missing identifiers, weak evidence, empty sections, missing required statements, missing checklist items, and unapproved sections
 - Multi-agent TypeScript skeleton for LiteratureAgent, EvidenceAgent, DraftingAgent, IntegrityAgent, and JournalComplianceAgent
 
 ## Current MVP Limitations
 
-- Mock data is used for project persistence.
-- Evidence rows are manually entered and stored in local component state.
+- Authentication and route protection are not implemented yet.
+- RLS policies require authenticated users for real persistence.
 - No PDF ingestion, DOI lookup, RAG, LLM drafting, citation verification, or export pipeline is implemented yet.
 - Agent classes intentionally return: `Not implemented in MVP. Requires RAG/LLM integration.`
 - Journal profiles are starter templates and must be verified against each journal's current author instructions.
@@ -117,6 +115,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 
 ## Future Roadmap
 
+- Supabase Auth and protected user workspaces
 - PDF ingestion
 - DOI lookup
 - Crossref, OpenAlex, and Semantic Scholar integration
@@ -131,4 +130,3 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Reviewer response generator
 - Evaluation harness for retrieval and citation grounding
 - Monitoring for ingestion, retrieval, agent, and compliance workflows
->>>>>>> 6144549 (Build CiteTrace Research MVP)

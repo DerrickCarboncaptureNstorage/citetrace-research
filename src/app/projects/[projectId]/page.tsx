@@ -3,12 +3,16 @@ import { AppShell } from "@/components/layout/app-shell";
 import { SafetyBanner } from "@/components/safety-banner";
 import { Badge } from "@/components/ui/badge";
 import { getJournalProfile } from "@/modules/journals/profiles";
-import { mockProjects } from "@/modules/projects/mock-data";
+import { getProject, getProjectWorkspace } from "@/modules/persistence/projects-repository";
 import { WorkspaceClient } from "./workspace-client";
 
 export default async function ProjectWorkspacePage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await params;
-  const project = mockProjects.find((item) => item.id === projectId);
+  const [projectResult, workspaceResult] = await Promise.all([
+    getProject(projectId),
+    getProjectWorkspace(projectId)
+  ]);
+  const project = projectResult.data;
   if (!project) {
     notFound();
   }
@@ -22,7 +26,15 @@ export default async function ProjectWorkspacePage({ params }: { params: Promise
         <h1 className="mt-3 text-3xl font-semibold">{project.title}</h1>
         <p className="mt-2 max-w-3xl text-slate-600">Evidence matrix, journal checklist, manuscript sections, deterministic integrity checks, and audit trail for author-reviewed drafting.</p>
         <div className="mt-8">
-          <WorkspaceClient project={project} profile={profile} />
+          <WorkspaceClient
+            project={project}
+            profile={profile}
+            initialEvidenceItems={workspaceResult.data.evidenceItems}
+            initialSections={workspaceResult.data.sections}
+            initialAuditEvents={workspaceResult.data.auditEvents}
+            persistenceMode={workspaceResult.mode}
+            persistenceNotice={workspaceResult.notice ?? projectResult.notice}
+          />
         </div>
       </main>
     </AppShell>
