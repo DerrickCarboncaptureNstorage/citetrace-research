@@ -1,4 +1,4 @@
-import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ClaimRiskCategory, ClaimRiskLevel, ClaimRiskScore, ComplianceStatus, DataValidationItem, DataValidationResult, DataValidationStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidencePassportStatus, IntegrityCategory, IntegrityIssue, IntegrityReviewResult, IssueSeverity, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ManuscriptSection, ProjectStatus, RagRun, RagRunStatus, ReproducibilityCategory, ReproducibilityChecklistItem, ReproducibilityIssue, ReproducibilityReviewResult, ReproducibilityStatus, RetrievalSource, ReviewerRiskCategory, ReviewerRiskItem, ReviewerRiskSimulationResult, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ClaimRiskCategory, ClaimRiskLevel, ClaimRiskScore, ComplianceStatus, ContradictionReviewResult, ContradictionRiskItem, ContradictionStatus, DataValidationItem, DataValidationResult, DataValidationStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidencePassportStatus, IntegrityCategory, IntegrityIssue, IntegrityReviewResult, IssueSeverity, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ManuscriptSection, ProjectStatus, RagRun, RagRunStatus, ReproducibilityCategory, ReproducibilityChecklistItem, ReproducibilityIssue, ReproducibilityReviewResult, ReproducibilityStatus, RetrievalSource, ReviewerRiskCategory, ReviewerRiskItem, ReviewerRiskSimulationResult, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 
 type ProjectRow = {
   id: string;
@@ -233,6 +233,20 @@ type DataValidationReviewRow = {
   status_summary?: Partial<Record<DataValidationStatus, number>> | null;
   severity_summary?: Partial<Record<IssueSeverity, number>> | null;
   review?: Partial<DataValidationResult> | null;
+  created_at: string;
+};
+
+type ContradictionReviewRow = {
+  id: string;
+  user_id?: string | null;
+  project_id: string;
+  review_type?: string | null;
+  contradiction_score?: number | null;
+  score_explanation?: string | null;
+  items?: unknown;
+  status_summary?: Partial<Record<ContradictionStatus, number>> | null;
+  severity_summary?: Partial<Record<IssueSeverity, number>> | null;
+  review?: Partial<ContradictionReviewResult> | null;
   created_at: string;
 };
 
@@ -614,12 +628,67 @@ export function mapDataValidationResult(row: DataValidationReviewRow): DataValid
   };
 }
 
+export function mapContradictionReview(row: ContradictionReviewRow): ContradictionReviewResult {
+  const review = row.review ?? {};
+  const items = Array.isArray(row.items) ? row.items.map(mapContradictionRiskItemFromJson) : review.items ?? [];
+
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    userId: row.user_id ?? undefined,
+    reviewType: "MVP deterministic contradiction-risk review",
+    score: row.contradiction_score ?? Number(review.score ?? 0),
+    scoreExplanation: row.score_explanation ?? String(review.scoreExplanation ?? ""),
+    items,
+    statusSummary: normalizeContradictionStatusSummary(row.status_summary ?? review.statusSummary),
+    severitySummary: normalizeSeveritySummary(row.severity_summary ?? review.severitySummary),
+    createdAt: row.created_at
+  };
+}
+
 function normalizeAiDisclosureStatus(value?: string | null): AiDisclosureStatus {
   if (value === "Not Started" || value === "Drafted" || value === "Needs Review" || value === "Approved") {
     return value;
   }
 
   return "Not Started";
+}
+
+function mapContradictionRiskItemFromJson(value: unknown): ContradictionRiskItem {
+  const row = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  return {
+    id: String(row.id ?? crypto.randomUUID()),
+    projectId: String(row.projectId ?? row.project_id ?? ""),
+    evidenceItemId: typeof row.evidenceItemId === "string" ? row.evidenceItemId : typeof row.evidence_item_id === "string" ? row.evidence_item_id : undefined,
+    relatedClaim: String(row.relatedClaim ?? row.related_claim ?? ""),
+    relatedSourceOrEvidence: mapOptionalObject(row.relatedSourceOrEvidence ?? row.related_source_or_evidence) as ContradictionRiskItem["relatedSourceOrEvidence"],
+    status: normalizeContradictionStatus(typeof row.status === "string" ? row.status : undefined),
+    severity: normalizeSeverity(typeof row.severity === "string" ? row.severity : undefined),
+    explanation: String(row.explanation ?? ""),
+    evidenceBasis: String(row.evidenceBasis ?? row.evidence_basis ?? ""),
+    recommendedAuthorAction: String(row.recommendedAuthorAction ?? row.recommended_author_action ?? ""),
+    authorVerificationStatus: row.authorVerificationStatus === "Author verified" || row.author_verification_status === "Author verified" ? "Author verified" : "Needs Review",
+    createdAt: String(row.createdAt ?? row.created_at ?? new Date().toISOString())
+  };
+}
+
+function normalizeContradictionStatus(value?: string | null): ContradictionStatus {
+  if (value === "No Issue Detected" || value === "Needs Balance" || value === "Potential Contradiction" || value === "Weak Support" || value === "Not Assessable") {
+    return value;
+  }
+
+  return "Not Assessable";
+}
+
+function normalizeContradictionStatusSummary(value: unknown): Record<ContradictionStatus, number> {
+  const row = value && typeof value === "object" ? value as Partial<Record<ContradictionStatus, number>> : {};
+  return {
+    "No Issue Detected": Number(row["No Issue Detected"] ?? 0),
+    "Needs Balance": Number(row["Needs Balance"] ?? 0),
+    "Potential Contradiction": Number(row["Potential Contradiction"] ?? 0),
+    "Weak Support": Number(row["Weak Support"] ?? 0),
+    "Not Assessable": Number(row["Not Assessable"] ?? 0)
+  };
 }
 
 function mapDataValidationItemFromJson(value: unknown): DataValidationItem {

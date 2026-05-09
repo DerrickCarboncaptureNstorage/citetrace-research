@@ -18,6 +18,7 @@ export type EvidencePassportAudience = "Supervisor review" | "Co-author review" 
 export type AiDisclosureStatus = "Not Started" | "Drafted" | "Needs Review" | "Approved";
 export type ReproducibilityStatus = "Complete" | "Needs Review" | "Missing Critical Detail" | "Not Applicable";
 export type DataValidationStatus = "Supported" | "Needs Review" | "Unsupported" | "Not Assessable" | "Contradiction Risk";
+export type ContradictionStatus = "No Issue Detected" | "Needs Balance" | "Potential Contradiction" | "Weak Support" | "Not Assessable";
 export type ReproducibilityCategory =
   | "Methods"
   | "Data Sources"
@@ -385,6 +386,38 @@ export type DataValidationResult = {
   scoreExplanation: string;
   items: DataValidationItem[];
   statusSummary: Record<DataValidationStatus, number>;
+  severitySummary: Record<IssueSeverity, number>;
+  createdAt: string;
+};
+
+export type ContradictionRiskItem = {
+  id: string;
+  projectId: string;
+  evidenceItemId?: string;
+  relatedClaim: string;
+  relatedSourceOrEvidence?: {
+    id?: string;
+    title: string;
+    evidenceStrength?: EvidenceStrength;
+  };
+  status: ContradictionStatus;
+  severity: IssueSeverity;
+  explanation: string;
+  evidenceBasis: string;
+  recommendedAuthorAction: string;
+  authorVerificationStatus: "Author verified" | "Needs Review";
+  createdAt: string;
+};
+
+export type ContradictionReviewResult = {
+  id: string;
+  projectId: string;
+  userId?: string;
+  reviewType: "MVP deterministic contradiction-risk review";
+  score: number;
+  scoreExplanation: string;
+  items: ContradictionRiskItem[];
+  statusSummary: Record<ContradictionStatus, number>;
   severitySummary: Record<IssueSeverity, number>;
   createdAt: string;
 };

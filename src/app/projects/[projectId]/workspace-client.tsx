@@ -32,7 +32,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Notice } from "@/components/ui/notice";
 import { formatDate } from "@/lib/utils";
-import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ClaimRiskLevel, ClaimRiskScore, ComplianceStatus, DataValidationResult, DataValidationStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityCategory, IntegrityReviewResult, IssueSeverity, JournalComplianceReview, ManuscriptProject, RagPipelineStatus, ReproducibilityCategory, ReproducibilityReviewResult, ResearchIntegrityExportPack, ReviewerRiskCategory, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ClaimRiskLevel, ClaimRiskScore, ComplianceStatus, ContradictionReviewResult, ContradictionStatus, DataValidationResult, DataValidationStatus, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityCategory, IntegrityReviewResult, IssueSeverity, JournalComplianceReview, ManuscriptProject, RagPipelineStatus, ReproducibilityCategory, ReproducibilityReviewResult, ResearchIntegrityExportPack, ReviewerRiskCategory, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 import { runEvidenceAgent, proposalToEvidenceItem, validateEvidenceProposal } from "@/modules/agents/evidence-agent";
 import { runIntegrityAgentReview } from "@/modules/integrity/integrity-checker";
 import { defaultAiDisclosureAnswers, deriveAiDisclosureStatus, generateAiUseDisclosureStatement, getAiUseLabels } from "@/modules/disclosure/ai-disclosure";
@@ -42,9 +42,9 @@ import { getResearchFieldProfile } from "@/modules/fields/profiles";
 import { buildJournalChecklist } from "@/modules/journals/checklist";
 import { journalProfiles } from "@/modules/journals/profiles";
 import type { JournalProfile } from "@/modules/core/types";
-import { appendAuditLogAction, generateEmbeddingsForProjectAction, generateEmbeddingsForSourceAction, generateEvidencePassportAction, ingestSourceFileAction, runClaimRiskScoringAction, runDataValidationAction, runIntegrityReviewAction, runJournalComplianceReviewAction, runReproducibilityReviewAction, runRetrievalQueryAction, runReviewerRiskSimulationAction, saveAiDisclosureAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction, updateComplianceIssueStatusAction } from "@/modules/persistence/actions";
+import { appendAuditLogAction, generateEmbeddingsForProjectAction, generateEmbeddingsForSourceAction, generateEvidencePassportAction, ingestSourceFileAction, runClaimRiskScoringAction, runContradictionReviewAction, runDataValidationAction, runIntegrityReviewAction, runJournalComplianceReviewAction, runReproducibilityReviewAction, runRetrievalQueryAction, runReviewerRiskSimulationAction, saveAiDisclosureAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction, updateComplianceIssueStatusAction } from "@/modules/persistence/actions";
 
-const tabs = ["Overview", "Source Library", "RAG Pipeline", "Evidence Agent", "AI Disclosure", "Journal Compliance", "Journal Checklist", "Evidence Matrix", "Data Validator", "Manuscript Sections", "Reproducibility", "Integrity Review", "Reviewer Risk", "Evidence Passport", "Export Pack", "Audit Log"] as const;
+const tabs = ["Overview", "Source Library", "RAG Pipeline", "Evidence Agent", "AI Disclosure", "Journal Compliance", "Journal Checklist", "Evidence Matrix", "Data Validator", "Contradictions", "Manuscript Sections", "Reproducibility", "Integrity Review", "Reviewer Risk", "Evidence Passport", "Export Pack", "Audit Log"] as const;
 type Tab = (typeof tabs)[number];
 
 const tabIcons: Record<Tab, React.ComponentType<{ className?: string }>> = {
@@ -57,6 +57,7 @@ const tabIcons: Record<Tab, React.ComponentType<{ className?: string }>> = {
   "Journal Checklist": ListChecks,
   "Evidence Matrix": TableProperties,
   "Data Validator": Database,
+  Contradictions: AlertTriangle,
   "Manuscript Sections": FileText,
   Reproducibility: ClipboardCheck,
   "Integrity Review": ShieldCheck,
@@ -84,6 +85,7 @@ export function WorkspaceClient({
   initialClaimRiskScores,
   initialReproducibilityReview,
   initialDataValidationResult,
+  initialContradictionReview,
   initialRagPipelineStatus,
   persistenceMode,
   persistenceNotice
@@ -103,6 +105,7 @@ export function WorkspaceClient({
   initialClaimRiskScores: ClaimRiskScore[];
   initialReproducibilityReview?: ReproducibilityReviewResult;
   initialDataValidationResult?: DataValidationResult;
+  initialContradictionReview?: ContradictionReviewResult;
   initialRagPipelineStatus: RagPipelineStatus;
   persistenceMode: PersistenceMode;
   persistenceNotice?: string;
@@ -124,6 +127,7 @@ export function WorkspaceClient({
   const [claimRiskScores, setClaimRiskScores] = useState<ClaimRiskScore[]>(initialClaimRiskScores);
   const [reproducibilityReview, setReproducibilityReview] = useState<ReproducibilityReviewResult | undefined>(initialReproducibilityReview);
   const [dataValidationResult, setDataValidationResult] = useState<DataValidationResult | undefined>(initialDataValidationResult);
+  const [contradictionReview, setContradictionReview] = useState<ContradictionReviewResult | undefined>(initialContradictionReview);
   const [reviewerRiskSimulation, setReviewerRiskSimulation] = useState<ReviewerRiskSimulationResult | undefined>(initialReviewerRiskSimulation);
   const [exportPack, setExportPack] = useState<ResearchIntegrityExportPack | undefined>();
   const [integrityReview, setIntegrityReview] = useState<IntegrityReviewResult>(() => initialIntegrityReview ?? runIntegrityAgentReview({
@@ -453,6 +457,27 @@ export function WorkspaceClient({
     });
   };
 
+  const runContradictions = () => {
+    startTransition(async () => {
+      const result = await runContradictionReviewAction({
+        projectId: project.id,
+        evidenceItems,
+        sourceDocuments,
+        documentChunks,
+        contextPacket,
+        evidenceProposals,
+        claimRiskScores,
+        dataValidationResult,
+        sections
+      });
+      setStatusMessage(result.message);
+      if (result.data) {
+        setContradictionReview(result.data);
+        addAudit("contradiction review generated", `Contradictory Evidence Finder generated with score ${result.data.score}/100 and ${result.data.items.length} risk items.`, false);
+      }
+    });
+  };
+
   const previewExportPack = () => {
     const pack = generateResearchIntegrityExportPack({
       project,
@@ -537,6 +562,7 @@ export function WorkspaceClient({
         {activeTab === "Journal Checklist" ? <JournalChecklist items={checklistItems} /> : null}
         {activeTab === "Evidence Matrix" ? <EvidenceMatrix items={evidenceItems} claimRiskScores={claimRiskScores} setItems={setEvidenceItems} onAudit={addAudit} onSave={saveEvidence} onScoreClaims={runClaimRiskScoring} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
         {activeTab === "Data Validator" ? <DataValidatorPanel result={dataValidationResult} onRun={runDataValidation} isPending={isPending} /> : null}
+        {activeTab === "Contradictions" ? <ContradictionsPanel review={contradictionReview} onRun={runContradictions} isPending={isPending} /> : null}
         {activeTab === "Manuscript Sections" ? <SectionEditor sections={sections} setSections={setSections} onAudit={addAudit} onSave={saveSections} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
         {activeTab === "Reproducibility" ? <ReproducibilityPanel review={reproducibilityReview} fieldProfile={getResearchFieldProfile(project.researchField)} onRun={runReproducibilityReview} isPending={isPending} /> : null}
         {activeTab === "Integrity Review" ? <IntegrityReview review={integrityReview} onRun={runIntegrityReview} isPending={isPending} /> : null}
@@ -1997,6 +2023,191 @@ function DataValidatorPanel({ result, onRun, isPending }: { result?: DataValidat
   );
 }
 
+function ContradictionsPanel({ review, onRun, isPending }: { review?: ContradictionReviewResult; onRun: () => void; isPending: boolean }) {
+  const [severityFilter, setSeverityFilter] = useState<IssueSeverity | "All">("All");
+  const [statusFilter, setStatusFilter] = useState<ContradictionStatus | "All">("All");
+  const items = review?.items.filter((item) => (
+    (severityFilter === "All" || item.severity === severityFilter)
+    && (statusFilter === "All" || item.status === statusFilter)
+  )) ?? [];
+  const balanceItems = review?.items.filter((item) => item.status === "Needs Balance" || item.status === "Potential Contradiction" || item.status === "Weak Support") ?? [];
+  const actionItems = review?.items.filter((item) => item.status !== "No Issue Detected") ?? [];
+  const groupedSeverities: IssueSeverity[] = ["Critical", "High", "Medium", "Low"];
+
+  return (
+    <div className="grid gap-5">
+      <Notice title="Deterministic contradiction-risk guidance only" tone="warning">
+        This tool provides deterministic contradiction-risk guidance only. It does not replace expert literature review or peer review.
+      </Notice>
+
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h2 className="flex items-center gap-2 text-xl font-semibold"><AlertTriangle className="h-5 w-5 text-mineral" /> Contradictory Evidence Finder</h2>
+              <p className="mt-1 text-sm text-slate-600">Flags claims that may need balancing because of weak evidence, single-source support, strong wording, cautionary excerpt language, incomplete metadata, or missing limitations discussion.</p>
+            </div>
+            <Button type="button" onClick={onRun} disabled={isPending} className="w-full sm:w-auto">
+              <AlertTriangle className="h-4 w-4" />
+              {isPending ? "Reviewing..." : "Run contradiction review"}
+            </Button>
+          </div>
+        </CardHeader>
+        <CardBody>
+          {review ? (
+            <div className="grid gap-4 lg:grid-cols-[220px_1fr]">
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-5 text-center">
+                <p className="text-sm font-medium text-slate-500">Contradiction-risk score</p>
+                <p className={`mt-3 text-5xl font-semibold ${review.score < 50 ? "text-red-700" : review.score < 80 ? "text-amber-700" : "text-emerald-700"}`}>{review.score}</p>
+                <p className="mt-1 text-sm text-slate-500">out of 100</p>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-white p-5">
+                <h3 className="font-semibold text-ink">Score explanation</h3>
+                <p className="mt-2 text-sm leading-6 text-slate-600">{review.scoreExplanation}</p>
+                <p className="mt-3 text-xs text-slate-500">Last run {formatDate(review.createdAt)}</p>
+              </div>
+            </div>
+          ) : (
+            <EmptyState title="No contradiction-risk review yet" description="Run the finder after adding evidence rows, source records, chunks/retrieval context, Evidence Agent proposals, claim risk scores, data validation, and manuscript sections." />
+          )}
+
+          <div className="mt-5 grid gap-3 sm:grid-cols-4">
+            <SeverityMetric label="Critical" value={review?.severitySummary.Critical ?? 0} tone="danger" />
+            <SeverityMetric label="High" value={review?.severitySummary.High ?? 0} tone="danger" />
+            <SeverityMetric label="Medium" value={review?.severitySummary.Medium ?? 0} tone="warn" />
+            <SeverityMetric label="Low" value={review?.severitySummary.Low ?? 0} tone="neutral" />
+          </div>
+          <div className="mt-4 grid gap-3 sm:grid-cols-5">
+            {(["No Issue Detected", "Needs Balance", "Potential Contradiction", "Weak Support", "Not Assessable"] as ContradictionStatus[]).map((status) => (
+              <div key={status} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-slate-600">{status}</span>
+                  <Badge tone={contradictionStatusTone(status)}>{review?.statusSummary[status] ?? 0}</Badge>
+                </div>
+              </div>
+            ))}
+          </div>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Review filters</h2>
+        </CardHeader>
+        <CardBody>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Severity">
+              <select className={inputClass} value={severityFilter} onChange={(event) => setSeverityFilter(event.target.value as IssueSeverity | "All")}>
+                {["All", "Critical", "High", "Medium", "Low"].map((value) => <option key={value}>{value}</option>)}
+              </select>
+            </Field>
+            <Field label="Contradiction status">
+              <select className={inputClass} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as ContradictionStatus | "All")}>
+                {["All", "No Issue Detected", "Needs Balance", "Potential Contradiction", "Weak Support", "Not Assessable"].map((value) => <option key={value}>{value}</option>)}
+              </select>
+            </Field>
+          </div>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Issue cards by severity</h2>
+          <p className="mt-1 text-sm text-slate-600">These are deterministic risk signals from existing project data. No opposing evidence or reviewer comments are invented.</p>
+        </CardHeader>
+        <CardBody>
+          {items.length === 0 ? (
+            <EmptyState title="No matching contradiction-risk items" description={review ? "Adjust filters or rerun after project updates." : "Run the finder to generate deterministic contradiction-risk items."} />
+          ) : (
+            <div className="grid gap-5">
+              {groupedSeverities.map((severity) => {
+                const severityItems = items.filter((item) => item.severity === severity);
+                if (severityItems.length === 0) return null;
+                return (
+                  <div key={severity} className="grid gap-3">
+                    <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-500">{severity}</h3>
+                    {severityItems.map((item) => (
+                      <div key={item.id} className="rounded-md border border-slate-200 p-4">
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                          <div>
+                            <h4 className="font-semibold text-ink">{item.relatedClaim}</h4>
+                            <p className="mt-1 text-sm leading-6 text-slate-600">{item.explanation}</p>
+                          </div>
+                          <div className="flex flex-wrap gap-2 sm:justify-end">
+                            <Badge tone={contradictionStatusTone(item.status)}>{item.status}</Badge>
+                            <Badge tone={item.severity === "Critical" || item.severity === "High" ? "danger" : item.severity === "Medium" ? "warn" : "neutral"}>{item.severity}</Badge>
+                            <Badge tone={item.authorVerificationStatus === "Author verified" ? "good" : "warn"}>{item.authorVerificationStatus}</Badge>
+                          </div>
+                        </div>
+                        <div className="mt-3 grid gap-2 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
+                          <div><strong className="text-ink">Evidence basis:</strong> {item.evidenceBasis}</div>
+                          <div><strong className="text-ink">Recommended action:</strong> {item.recommendedAuthorAction}</div>
+                          {item.relatedSourceOrEvidence ? <div><strong className="text-ink">Related source/evidence:</strong> {item.relatedSourceOrEvidence.title}</div> : null}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Claims needing balance</h2>
+        </CardHeader>
+        <CardBody>
+          {balanceItems.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="min-w-full text-left text-sm">
+                <thead className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="py-2 pr-4">Claim</th>
+                    <th className="py-2 pr-4">Source/evidence</th>
+                    <th className="py-2 pr-4">Status</th>
+                    <th className="py-2 pr-4">Severity</th>
+                    <th className="py-2">Recommended action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {balanceItems.map((item) => (
+                    <tr key={item.id} className="border-b border-slate-100 align-top">
+                      <td className="max-w-sm py-3 pr-4 font-medium text-ink">{item.relatedClaim}</td>
+                      <td className="py-3 pr-4 text-slate-600">{item.relatedSourceOrEvidence?.title ?? "No linked source/evidence"}</td>
+                      <td className="py-3 pr-4"><Badge tone={contradictionStatusTone(item.status)}>{item.status}</Badge></td>
+                      <td className="py-3 pr-4"><Badge tone={item.severity === "Critical" || item.severity === "High" ? "danger" : item.severity === "Medium" ? "warn" : "neutral"}>{item.severity}</Badge></td>
+                      <td className="py-3 text-slate-600">{item.recommendedAuthorAction}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <EmptyState title="No balance table entries yet" description={review ? "No deterministic balance issues matched this review." : "Run contradiction review to populate this table."} />
+          )}
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Recommended author actions</h2>
+        </CardHeader>
+        <CardBody>
+          {actionItems.length > 0 ? (
+            <ol className="grid list-decimal gap-2 pl-5 text-sm leading-6 text-slate-700">
+              {actionItems.slice(0, 12).map((item) => <li key={`contradiction-action-${item.id}`}>{item.recommendedAuthorAction}</li>)}
+            </ol>
+          ) : (
+            <EmptyState title="No contradiction-risk actions yet" description={review ? "No unresolved deterministic contradiction-risk items were found." : "Run contradiction review to generate recommended actions."} />
+          )}
+        </CardBody>
+      </Card>
+    </div>
+  );
+}
+
 function SectionEditor({
   sections,
   setSections,
@@ -2756,6 +2967,13 @@ function dataStatusTone(status: DataValidationStatus): "good" | "warn" | "danger
   if (status === "Supported") return "good";
   if (status === "Needs Review" || status === "Not Assessable") return "warn";
   if (status === "Unsupported" || status === "Contradiction Risk") return "danger";
+  return "neutral";
+}
+
+function contradictionStatusTone(status: ContradictionStatus): "good" | "warn" | "danger" | "neutral" | "info" {
+  if (status === "No Issue Detected") return "good";
+  if (status === "Needs Balance" || status === "Not Assessable") return "warn";
+  if (status === "Potential Contradiction" || status === "Weak Support") return "danger";
   return "neutral";
 }
 

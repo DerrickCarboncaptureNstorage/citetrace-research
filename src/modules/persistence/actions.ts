@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ClaimRiskScore, ComplianceStatus, DataValidationResult, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityReviewResult, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ReproducibilityReviewResult, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
+import type { AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ClaimRiskScore, ComplianceStatus, ContradictionReviewResult, DataValidationResult, DocumentChunk, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityReviewResult, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, ReproducibilityReviewResult, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { journalProfiles } from "@/modules/journals/profiles";
 import { getResearchFieldProfile } from "@/modules/fields/profiles";
@@ -15,10 +15,11 @@ import { runReviewerRiskSimulation } from "@/modules/reviewer-risk/reviewer-risk
 import { scoreClaims } from "@/modules/claim-risk/claim-risk";
 import { runMethodsReproducibilityReview } from "@/modules/reproducibility/methods-reproducibility";
 import { runDataToClaimValidation } from "@/modules/data-validator/data-to-claim-validator";
+import { runContradictionReview } from "@/modules/contradictions/contradictory-evidence-finder";
 import { MvpChunkingService, MvpMetadataExtractionService, MvpTextExtractionService, inferSourceType } from "@/modules/rag/ingestion";
 import { MockEmbeddingProvider, getDefaultEmbeddingProvider } from "@/modules/rag/embeddings";
 import { SupabaseRetrievalService, buildContextPacket, deterministicVectorSearch, keywordFallbackSearch } from "@/modules/rag/retrieval";
-import { mapAiDisclosure, mapClaimRiskScore, mapDataValidationResult, mapDocumentChunk, mapEvidencePassport, mapIntegrityReview, mapJournalComplianceIssue, mapJournalComplianceReview, mapProject, mapReproducibilityReview, mapReviewerRiskSimulation, mapSourceDocument } from "./mappers";
+import { mapAiDisclosure, mapClaimRiskScore, mapContradictionReview, mapDataValidationResult, mapDocumentChunk, mapEvidencePassport, mapIntegrityReview, mapJournalComplianceIssue, mapJournalComplianceReview, mapProject, mapReproducibilityReview, mapReviewerRiskSimulation, mapSourceDocument } from "./mappers";
 
 type PersistenceActionResult<T = unknown> = {
   ok: boolean;
@@ -119,6 +120,18 @@ type DataValidationActionInput = {
   claimRiskScores: ClaimRiskScore[];
   reproducibilityReview?: ReproducibilityReviewResult;
   auditEvents: AuditLogEvent[];
+};
+
+type ContradictionReviewActionInput = {
+  projectId: string;
+  evidenceItems: EvidenceItem[];
+  sourceDocuments: SourceDocument[];
+  documentChunks: DocumentChunk[];
+  contextPacket: SourceGroundedContextPacket | null;
+  evidenceProposals: EvidenceProposal[];
+  claimRiskScores: ClaimRiskScore[];
+  dataValidationResult?: DataValidationResult;
+  sections: ManuscriptSection[];
 };
 
 async function requireSupabaseUser() {
@@ -960,6 +973,45 @@ export async function runDataValidationAction(input: DataValidationActionInput):
     mode: "supabase",
     data: mapDataValidationResult(data),
     message: `Data-to-Claim Validator generated with score ${review.score}/100.`
+  };
+}
+
+export async function runContradictionReviewAction(input: ContradictionReviewActionInput): Promise<PersistenceActionResult<ContradictionReviewResult>> {
+  const review = runContradictionReview(input);
+  const { supabase, userId, message } = await requireSupabaseUser();
+  if (!supabase || !userId) {
+    return { ok: true, mode: "mock", data: review, message: `Contradictory Evidence Finder generated locally. ${message}` };
+  }
+
+  const { data, error } = await supabase
+    .from("contradiction_reviews")
+    .insert({
+      id: review.id,
+      user_id: userId,
+      project_id: input.projectId,
+      review_type: review.reviewType,
+      contradiction_score: review.score,
+      score_explanation: review.scoreExplanation,
+      items: review.items,
+      status_summary: review.statusSummary,
+      severity_summary: review.severitySummary,
+      review
+    })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    return { ok: false, mode: "supabase", message: `Contradiction review save failed: ${error?.message ?? "No row returned"}` };
+  }
+
+  await appendAuditLog(input.projectId, "contradiction review generated", `Contradictory Evidence Finder generated with score ${review.score}/100 and ${review.items.length} risk items.`, userId);
+  revalidatePath(`/projects/${input.projectId}`);
+
+  return {
+    ok: true,
+    mode: "supabase",
+    data: mapContradictionReview(data),
+    message: `Contradictory Evidence Finder generated with score ${review.score}/100.`
   };
 }
 
