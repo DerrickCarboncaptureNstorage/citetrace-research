@@ -1,4 +1,4 @@
-import type { AuditLogEvent, EvidenceItem, ManuscriptProject, ManuscriptSection } from "@/modules/core/types";
+import type { AuditLogEvent, EvidenceItem, ManuscriptProject, ManuscriptSection, SourceDocument } from "@/modules/core/types";
 
 const now = "2026-05-08T09:00:00.000Z";
 
@@ -94,3 +94,5 @@ export const mockAuditEvents: AuditLogEvent[] = [
     createdAt: now
   }
 ];
+
+export const mockSourceDocuments: SourceDocument[] = [];

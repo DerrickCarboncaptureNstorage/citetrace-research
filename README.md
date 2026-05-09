@@ -64,6 +64,7 @@ Apply migrations in order:
 supabase/migrations/0001_initial_schema.sql
 supabase/migrations/0002_persistence_foundation.sql
 supabase/migrations/0003_auth_and_audit_policies.sql
+supabase/migrations/0004_source_library_rag_foundation.sql
 ```
 
 The schema is RLS-ready. User-owned tables include `user_id` fields and policies that scope access to `auth.uid()`.
@@ -84,7 +85,24 @@ RLS assumptions:
 - `evidence_items.user_id = auth.uid()`
 - `manuscript_sections.user_id = auth.uid()`
 - `audit_logs.user_id = auth.uid()`
+- `source_documents.user_id = auth.uid()`
+- `document_chunks.user_id = auth.uid()`
+- `rag_runs.user_id = auth.uid()`
 - project route handlers and server actions always use the authenticated user from the Supabase session
+
+## Source Library And RAG Foundation
+
+Phase 4 adds the source library and RAG data model foundation:
+
+- Source Library tab in the project workspace
+- manual source metadata capture for title, authors, year, DOI, URL, venue, source type, verification status, author verification, and notes
+- placeholder upload UI for PDFs, CSVs, notes, and datasets
+- Supabase persistence for source metadata when authenticated
+- `source_documents`, `document_chunks`, and `rag_runs` schema
+- typed ingestion service interfaces for text extraction, metadata extraction, and chunking
+- typed retrieval service interfaces for embeddings, vector search, hybrid search, and context packet generation
+
+RAG is not configured yet. The MVP does not parse files, call LLMs, create embeddings, generate claims, or invent citations. All service implementations return explicit not-configured messages until real ingestion and retrieval integrations are added.
 
 ## Project Structure
 
@@ -98,6 +116,7 @@ src/modules/integrity       Deterministic MVP integrity checker
 src/modules/journals        Journal profile data and checklist builder
 src/modules/persistence     Typed Supabase repositories, mappers, and server actions
 src/modules/projects        Mock fallback project data and form schemas
+src/modules/rag             Typed ingestion and retrieval interfaces
 supabase/migrations         Database migration files
 ```
 
@@ -112,6 +131,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Project workspace with Overview, Journal Checklist, Evidence Matrix, Manuscript Sections, Integrity Review, and Audit Log
 - Editable evidence matrix with authenticated Supabase save action and local fallback when env vars are absent
 - Editable section-based manuscript editor with authenticated Supabase save action and local fallback when env vars are absent
+- Source Library tab with manual source metadata and upload placeholders
 - Deterministic integrity review that flags unsupported evidence, missing identifiers, weak evidence, empty sections, missing required statements, missing checklist items, and unapproved sections
 - Multi-agent TypeScript skeleton for LiteratureAgent, EvidenceAgent, DraftingAgent, IntegrityAgent, and JournalComplianceAgent
 
@@ -120,6 +140,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Full organization/team membership is not implemented yet.
 - Email confirmation behavior depends on the Supabase Auth project settings.
 - No PDF ingestion, DOI lookup, RAG, LLM drafting, citation verification, or export pipeline is implemented yet.
+- Source upload controls are placeholders and do not parse or store files yet.
 - Agent classes intentionally return: `Not implemented in MVP. Requires RAG/LLM integration.`
 - Journal profiles are starter templates and must be verified against each journal's current author instructions.
 - The integrity review is deterministic and should not be treated as a full AI review.

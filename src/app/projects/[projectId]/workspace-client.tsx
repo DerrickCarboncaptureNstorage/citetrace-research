@@ -11,7 +11,8 @@ import {
   ListChecks,
   Plus,
   ShieldCheck,
-  TableProperties
+  TableProperties,
+  Upload
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,17 +20,18 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Notice } from "@/components/ui/notice";
 import { formatDate } from "@/lib/utils";
-import type { AuditLogEvent, ChecklistItem, EvidenceItem, ManuscriptProject, ManuscriptSection, PersistenceMode, ReviewStatus } from "@/modules/core/types";
+import type { AuditLogEvent, ChecklistItem, EvidenceItem, ManuscriptProject, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 import { runDeterministicIntegrityReview } from "@/modules/integrity/integrity-checker";
 import { buildJournalChecklist } from "@/modules/journals/checklist";
 import type { JournalProfile } from "@/modules/core/types";
-import { appendAuditLogAction, saveEvidenceItemsAction, saveManuscriptSectionsAction } from "@/modules/persistence/actions";
+import { appendAuditLogAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction } from "@/modules/persistence/actions";
 
-const tabs = ["Overview", "Journal Checklist", "Evidence Matrix", "Manuscript Sections", "Integrity Review", "Audit Log"] as const;
+const tabs = ["Overview", "Source Library", "Journal Checklist", "Evidence Matrix", "Manuscript Sections", "Integrity Review", "Audit Log"] as const;
 type Tab = (typeof tabs)[number];
 
 const tabIcons: Record<Tab, React.ComponentType<{ className?: string }>> = {
   Overview: LayoutDashboard,
+  "Source Library": Upload,
   "Journal Checklist": ListChecks,
   "Evidence Matrix": TableProperties,
   "Manuscript Sections": FileText,
@@ -45,6 +47,7 @@ export function WorkspaceClient({
   initialEvidenceItems,
   initialSections,
   initialAuditEvents,
+  initialSourceDocuments,
   persistenceMode,
   persistenceNotice
 }: {
@@ -53,6 +56,7 @@ export function WorkspaceClient({
   initialEvidenceItems: EvidenceItem[];
   initialSections: ManuscriptSection[];
   initialAuditEvents: AuditLogEvent[];
+  initialSourceDocuments: SourceDocument[];
   persistenceMode: PersistenceMode;
   persistenceNotice?: string;
 }) {
@@ -60,6 +64,7 @@ export function WorkspaceClient({
   const [evidenceItems, setEvidenceItems] = useState<EvidenceItem[]>(initialEvidenceItems);
   const [sections, setSections] = useState<ManuscriptSection[]>(initialSections);
   const [auditEvents, setAuditEvents] = useState<AuditLogEvent[]>(initialAuditEvents);
+  const [sourceDocuments, setSourceDocuments] = useState<SourceDocument[]>(initialSourceDocuments);
   const [statusMessage, setStatusMessage] = useState<string | null>(persistenceNotice ?? null);
   const [isPending, startTransition] = useTransition();
 
@@ -102,6 +107,16 @@ export function WorkspaceClient({
     });
   };
 
+  const saveSources = () => {
+    startTransition(async () => {
+      const result = await saveSourceDocumentsAction(project.id, sourceDocuments);
+      setStatusMessage(result.message);
+      if (result.ok) {
+        addAudit("source library saved", "Source metadata records saved.", false);
+      }
+    });
+  };
+
   return (
     <div>
       <Notice title={persistenceMode === "supabase" ? "Supabase persistence" : "Demo fallback mode"} tone={persistenceMode === "supabase" ? "safety" : "info"} className="mb-5">
@@ -124,6 +139,7 @@ export function WorkspaceClient({
       </div>
       <div className="mt-6">
         {activeTab === "Overview" ? <Overview project={project} profile={profile} checklistItems={checklistItems} issueCount={integrityIssues.length} /> : null}
+        {activeTab === "Source Library" ? <SourceLibrary sources={sourceDocuments} setSources={setSourceDocuments} onAudit={addAudit} onSave={saveSources} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
         {activeTab === "Journal Checklist" ? <JournalChecklist items={checklistItems} /> : null}
         {activeTab === "Evidence Matrix" ? <EvidenceMatrix items={evidenceItems} setItems={setEvidenceItems} onAudit={addAudit} onSave={saveEvidence} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
         {activeTab === "Manuscript Sections" ? <SectionEditor sections={sections} setSections={setSections} onAudit={addAudit} onSave={saveSections} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
@@ -185,6 +201,197 @@ function Metric({ icon, label, value }: { icon: React.ReactElement; label: strin
     <div className="flex items-center justify-between gap-3 rounded-md border border-slate-200 p-3">
       <span className="flex items-center gap-2 text-sm text-slate-600">{icon}{label}</span>
       <span className="text-right font-semibold">{value}</span>
+    </div>
+  );
+}
+
+function SourceLibrary({
+  sources,
+  setSources,
+  onAudit,
+  onSave,
+  isSaving,
+  persistenceMode
+}: {
+  sources: SourceDocument[];
+  setSources: (sources: SourceDocument[]) => void;
+  onAudit: (action: string, details: string) => void;
+  onSave: () => void;
+  isSaving: boolean;
+  persistenceMode: PersistenceMode;
+}) {
+  const [draft, setDraft] = useState<Omit<SourceDocument, "id" | "createdAt" | "updatedAt">>({
+    title: "",
+    authors: "",
+    year: "",
+    doi: "",
+    url: "",
+    venue: "",
+    sourceType: "Manual",
+    verificationStatus: "Unverified",
+    authorVerified: false,
+    notes: ""
+  });
+
+  const addSource = () => {
+    const now = new Date().toISOString();
+    const source: SourceDocument = {
+      ...draft,
+      id: crypto.randomUUID(),
+      createdAt: now,
+      updatedAt: now
+    };
+    setSources([source, ...sources]);
+    setDraft({
+      title: "",
+      authors: "",
+      year: "",
+      doi: "",
+      url: "",
+      venue: "",
+      sourceType: "Manual",
+      verificationStatus: "Unverified",
+      authorVerified: false,
+      notes: ""
+    });
+    onAudit("source metadata added", "Manual source metadata row added for author verification.");
+  };
+
+  const updateSource = (id: string, patch: Partial<SourceDocument>) => {
+    setSources(sources.map((source) => (source.id === id ? { ...source, ...patch, updatedAt: new Date().toISOString() } : source)));
+  };
+
+  return (
+    <div className="grid gap-5">
+      <Notice title="RAG not configured yet" tone="warning">
+        Source metadata can be saved and reviewed now. PDF parsing, dataset ingestion, embeddings, vector search, hybrid search, and context packet generation are interface-only in this phase.
+      </Notice>
+
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-xl font-semibold">Source library</h2>
+              <p className="mt-1 text-sm text-slate-600">Add verified source metadata manually. Do not add invented papers, DOIs, URLs, or unsupported source details.</p>
+            </div>
+            <Button type="button" variant="secondary" onClick={onSave} disabled={isSaving} className="w-full sm:w-auto">
+              {isSaving ? "Saving..." : persistenceMode === "supabase" ? "Save sources to Supabase" : "Save local changes"}
+            </Button>
+          </div>
+        </CardHeader>
+        <CardBody>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Field label="Title">
+              <input className={inputClass} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} />
+            </Field>
+            <Field label="Authors">
+              <input className={inputClass} value={draft.authors} onChange={(event) => setDraft({ ...draft, authors: event.target.value })} />
+            </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Year">
+                <input className={inputClass} value={draft.year} onChange={(event) => setDraft({ ...draft, year: event.target.value })} />
+              </Field>
+              <Field label="DOI">
+                <input className={inputClass} value={draft.doi} onChange={(event) => setDraft({ ...draft, doi: event.target.value })} />
+              </Field>
+            </div>
+            <Field label="URL">
+              <input className={inputClass} value={draft.url} onChange={(event) => setDraft({ ...draft, url: event.target.value })} />
+            </Field>
+            <Field label="Journal / conference">
+              <input className={inputClass} value={draft.venue} onChange={(event) => setDraft({ ...draft, venue: event.target.value })} />
+            </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Source type">
+                <select className={inputClass} value={draft.sourceType} onChange={(event) => setDraft({ ...draft, sourceType: event.target.value as SourceType })}>
+                  {["PDF", "Dataset", "Notes", "Web", "DOI", "Manual"].map((value) => <option key={value}>{value}</option>)}
+                </select>
+              </Field>
+              <Field label="Verification status">
+                <select className={inputClass} value={draft.verificationStatus} onChange={(event) => setDraft({ ...draft, verificationStatus: event.target.value as SourceVerificationStatus })}>
+                  {["Unverified", "Needs Review", "Verified", "Rejected"].map((value) => <option key={value}>{value}</option>)}
+                </select>
+              </Field>
+            </div>
+            <Field label="Author verified">
+              <select className={inputClass} value={draft.authorVerified ? "Yes" : "No"} onChange={(event) => setDraft({ ...draft, authorVerified: event.target.value === "Yes" })}>
+                <option>Yes</option>
+                <option>No</option>
+              </select>
+            </Field>
+            <Field label="Notes">
+              <textarea className={inputClass} rows={3} value={draft.notes} onChange={(event) => setDraft({ ...draft, notes: event.target.value })} />
+            </Field>
+          </div>
+          <div className="mt-5 flex justify-end">
+            <Button type="button" onClick={addSource} disabled={!draft.title.trim()}>
+              <Plus className="h-4 w-4" />
+              Add source metadata
+            </Button>
+          </div>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Upload placeholders</h2>
+          <p className="mt-1 text-sm text-slate-600">Storage and extraction are intentionally not active yet.</p>
+        </CardHeader>
+        <CardBody>
+          <div className="grid gap-3 md:grid-cols-4">
+            {["PDFs", "CSVs", "Notes", "Datasets"].map((label) => (
+              <div key={label} className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4">
+                <Upload className="h-5 w-5 text-mineral" />
+                <h3 className="mt-3 font-semibold text-ink">{label}</h3>
+                <p className="mt-1 text-sm leading-6 text-slate-600">Upload UI placeholder. No files are parsed or embedded in Phase 4.</p>
+              </div>
+            ))}
+          </div>
+        </CardBody>
+      </Card>
+
+      {sources.length === 0 ? (
+        <EmptyState title="No source metadata yet" description="Add author-verified source metadata manually. CiteTrace will not create source records on your behalf." />
+      ) : (
+        <div className="grid gap-4">
+          {sources.map((source) => (
+            <Card key={source.id}>
+              <CardHeader>
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div>
+                    <h3 className="text-lg font-semibold">{source.title || "Untitled source"}</h3>
+                    <p className="mt-1 text-sm text-slate-600">{source.authors || "Authors not provided"}{source.year ? `, ${source.year}` : ""}</p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Badge tone="info">{source.sourceType}</Badge>
+                    <Badge tone={source.verificationStatus === "Verified" ? "good" : source.verificationStatus === "Rejected" ? "danger" : "warn"}>{source.verificationStatus}</Badge>
+                    {source.authorVerified ? <Badge tone="good">Author verified</Badge> : <Badge tone="warn">Author review needed</Badge>}
+                  </div>
+                </div>
+              </CardHeader>
+              <CardBody>
+                <div className="grid gap-4 lg:grid-cols-2">
+                  <Field label="DOI">
+                    <input className={inputClass} value={source.doi} onChange={(event) => updateSource(source.id, { doi: event.target.value })} />
+                  </Field>
+                  <Field label="URL">
+                    <input className={inputClass} value={source.url} onChange={(event) => updateSource(source.id, { url: event.target.value })} />
+                  </Field>
+                  <Field label="Journal / conference">
+                    <input className={inputClass} value={source.venue} onChange={(event) => updateSource(source.id, { venue: event.target.value })} />
+                  </Field>
+                  <Field label="Notes">
+                    <input className={inputClass} value={source.notes} onChange={(event) => updateSource(source.id, { notes: event.target.value })} />
+                  </Field>
+                </div>
+                <div className="mt-4 flex justify-end">
+                  <Button type="button" variant="subtle" onClick={() => setSources(sources.filter((item) => item.id !== source.id))}>Remove source</Button>
+                </div>
+              </CardBody>
+            </Card>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

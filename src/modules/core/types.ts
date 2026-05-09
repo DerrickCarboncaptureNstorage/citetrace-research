@@ -4,6 +4,9 @@ export type ProjectStatus = "Planning" | "Drafting" | "Integrity Review" | "Read
 export type EvidenceStrength = "Strong" | "Moderate" | "Weak" | "Unsupported";
 export type ClaimType = "Direct evidence" | "Inference" | "Background" | "Author's own result";
 export type IssueSeverity = "High" | "Medium" | "Low";
+export type SourceType = "PDF" | "Dataset" | "Notes" | "Web" | "DOI" | "Manual";
+export type SourceVerificationStatus = "Unverified" | "Needs Review" | "Verified" | "Rejected";
+export type RagRunStatus = "Not configured" | "Queued" | "Running" | "Completed" | "Failed";
 
 export type JournalProfile = {
   id: string;
@@ -97,6 +100,51 @@ export type AgentResult<T = unknown> = {
   status: "not_implemented" | "completed";
   message: string;
   data: T | null;
+};
+
+export type SourceDocument = {
+  id: string;
+  projectId?: string;
+  userId?: string;
+  title: string;
+  authors: string;
+  year: string;
+  doi: string;
+  url: string;
+  venue: string;
+  sourceType: SourceType;
+  verificationStatus: SourceVerificationStatus;
+  authorVerified: boolean;
+  notes: string;
+  storagePath?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type DocumentChunk = {
+  id: string;
+  sourceDocumentId: string;
+  projectId: string;
+  userId?: string;
+  chunkIndex: number;
+  content: string;
+  pageNumber?: number;
+  tokenCount?: number;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+};
+
+export type RagRun = {
+  id: string;
+  projectId: string;
+  userId?: string;
+  runType: "ingestion" | "retrieval" | "context_packet";
+  status: RagRunStatus;
+  input: Record<string, unknown>;
+  output: Record<string, unknown>;
+  message: string;
+  createdAt: string;
+  updatedAt: string;
 };
 
 export type PersistenceMode = "supabase" | "mock";

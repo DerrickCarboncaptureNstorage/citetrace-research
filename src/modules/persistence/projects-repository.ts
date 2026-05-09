@@ -1,7 +1,7 @@
-import type { AuditLogEvent, EvidenceItem, ManuscriptProject, ManuscriptSection, PersistenceResult } from "@/modules/core/types";
+import type { AuditLogEvent, EvidenceItem, ManuscriptProject, ManuscriptSection, PersistenceResult, SourceDocument } from "@/modules/core/types";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { initialEvidenceItems, initialManuscriptSections, mockAuditEvents, mockProjects } from "@/modules/projects/mock-data";
-import { mapAuditEvent, mapEvidenceItem, mapProject, mapSection } from "./mappers";
+import { initialEvidenceItems, initialManuscriptSections, mockAuditEvents, mockProjects, mockSourceDocuments } from "@/modules/projects/mock-data";
+import { mapAuditEvent, mapEvidenceItem, mapProject, mapSection, mapSourceDocument } from "./mappers";
 
 const fallbackNotice = "Supabase is not configured or is unavailable. Showing safe demo data; changes remain local to this MVP session.";
 
@@ -69,28 +69,32 @@ export async function getProjectWorkspace(projectId: string): Promise<Persistenc
   evidenceItems: EvidenceItem[];
   sections: ManuscriptSection[];
   auditEvents: AuditLogEvent[];
+  sourceDocuments: SourceDocument[];
 }>> {
   const { supabase, notice } = await getSupabaseReadClient();
   if (!supabase) {
     return fallback({
       evidenceItems: initialEvidenceItems,
       sections: initialManuscriptSections,
-      auditEvents: mockAuditEvents
+      auditEvents: mockAuditEvents,
+      sourceDocuments: mockSourceDocuments
     }, notice);
   }
 
-  const [evidence, sections, audit] = await Promise.all([
+  const [evidence, sections, audit, sources] = await Promise.all([
     supabase.from("evidence_items").select("*").eq("project_id", projectId).order("created_at", { ascending: true }),
     supabase.from("manuscript_sections").select("*").eq("project_id", projectId).order("created_at", { ascending: true }),
-    supabase.from("audit_logs").select("*").eq("project_id", projectId).order("created_at", { ascending: false })
+    supabase.from("audit_logs").select("*").eq("project_id", projectId).order("created_at", { ascending: false }),
+    supabase.from("source_documents").select("*").eq("project_id", projectId).order("created_at", { ascending: false })
   ]);
 
-  if (evidence.error || sections.error || audit.error) {
-    const message = evidence.error?.message ?? sections.error?.message ?? audit.error?.message ?? "Unknown Supabase workspace load error";
+  if (evidence.error || sections.error || audit.error || sources.error) {
+    const message = evidence.error?.message ?? sections.error?.message ?? audit.error?.message ?? sources.error?.message ?? "Unknown Supabase workspace load error";
     return fallback({
       evidenceItems: initialEvidenceItems,
       sections: initialManuscriptSections,
-      auditEvents: mockAuditEvents
+      auditEvents: mockAuditEvents,
+      sourceDocuments: mockSourceDocuments
     }, `Supabase workspace load failed: ${message}. Showing safe demo data.`);
   }
 
@@ -98,7 +102,8 @@ export async function getProjectWorkspace(projectId: string): Promise<Persistenc
     data: {
       evidenceItems: evidence.data?.map(mapEvidenceItem) ?? [],
       sections: sections.data && sections.data.length > 0 ? sections.data.map(mapSection) : initialManuscriptSections,
-      auditEvents: audit.data?.map(mapAuditEvent) ?? []
+      auditEvents: audit.data?.map(mapAuditEvent) ?? [],
+      sourceDocuments: sources.data?.map(mapSourceDocument) ?? []
     },
     mode: "supabase"
   };

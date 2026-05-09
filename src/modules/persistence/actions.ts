@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { AuditLogEvent, EvidenceItem, ManuscriptProject, ManuscriptSection, PersistenceMode } from "@/modules/core/types";
+import type { AuditLogEvent, EvidenceItem, ManuscriptProject, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { journalProfiles } from "@/modules/journals/profiles";
 import type { NewProjectInput } from "@/modules/projects/schemas";
@@ -170,6 +170,47 @@ export async function saveManuscriptSectionsAction(projectId: string, sections: 
   await appendAuditLog(projectId, "manuscript sections saved", "Manuscript sections saved to Supabase.", userId);
   revalidatePath(`/projects/${projectId}`);
   return { ok: true, mode: "supabase", message: "Manuscript sections saved to Supabase." };
+}
+
+export async function saveSourceDocumentsAction(projectId: string, sources: SourceDocument[]): Promise<PersistenceActionResult> {
+  const { supabase, userId, message } = await requireSupabaseUser();
+  if (!supabase || !userId) {
+    return { ok: false, mode: "mock", message };
+  }
+
+  const { error: deleteError } = await supabase.from("source_documents").delete().eq("project_id", projectId).eq("user_id", userId);
+  if (deleteError) {
+    return { ok: false, mode: "supabase", message: `Source library save failed during replacement: ${deleteError.message}` };
+  }
+
+  const rows = sources.map((source) => ({
+    ...(isUuid(source.id) ? { id: source.id } : {}),
+    user_id: userId,
+    project_id: projectId,
+    title: source.title,
+    authors: source.authors,
+    year: source.year,
+    doi: source.doi,
+    url: source.url,
+    venue: source.venue,
+    source_type: source.sourceType,
+    verification_status: source.verificationStatus,
+    author_verified: source.authorVerified,
+    notes: source.notes,
+    storage_path: source.storagePath ?? null,
+    metadata: {}
+  }));
+
+  if (rows.length > 0) {
+    const { error } = await supabase.from("source_documents").insert(rows);
+    if (error) {
+      return { ok: false, mode: "supabase", message: `Source library save failed: ${error.message}` };
+    }
+  }
+
+  await appendAuditLog(projectId, "source library saved", "Source metadata records saved to Supabase.", userId);
+  revalidatePath(`/projects/${projectId}`);
+  return { ok: true, mode: "supabase", message: "Source library saved to Supabase." };
 }
 
 export async function appendAuditLogAction(projectId: string, event: Pick<AuditLogEvent, "action" | "details" | "actor">): Promise<PersistenceActionResult> {

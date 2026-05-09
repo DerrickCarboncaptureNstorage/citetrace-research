@@ -1,4 +1,4 @@
-import type { AuditLogEvent, EvidenceItem, ManuscriptProject, ManuscriptSection, ProjectStatus, ReviewStatus } from "@/modules/core/types";
+import type { AuditLogEvent, EvidenceItem, ManuscriptProject, ManuscriptSection, ProjectStatus, ReviewStatus, SourceDocument, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 
 type ProjectRow = {
   id: string;
@@ -52,6 +52,25 @@ type AuditRow = {
   actor: string;
   details?: string | null;
   created_at: string;
+};
+
+type SourceDocumentRow = {
+  id: string;
+  user_id?: string | null;
+  project_id: string;
+  title: string;
+  authors: string;
+  year?: string | null;
+  doi?: string | null;
+  url?: string | null;
+  venue?: string | null;
+  source_type: string;
+  verification_status: string;
+  author_verified: boolean;
+  notes?: string | null;
+  storage_path?: string | null;
+  created_at: string;
+  updated_at: string;
 };
 
 export function mapProject(row: ProjectRow): ManuscriptProject {
@@ -112,5 +131,26 @@ export function mapAuditEvent(row: AuditRow): AuditLogEvent {
     actor: row.actor,
     details: row.details ?? "",
     createdAt: row.created_at
+  };
+}
+
+export function mapSourceDocument(row: SourceDocumentRow): SourceDocument {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    userId: row.user_id ?? undefined,
+    title: row.title,
+    authors: row.authors,
+    year: row.year ?? "",
+    doi: row.doi ?? "",
+    url: row.url ?? "",
+    venue: row.venue ?? "",
+    sourceType: row.source_type as SourceType,
+    verificationStatus: row.verification_status as SourceVerificationStatus,
+    authorVerified: row.author_verified,
+    notes: row.notes ?? "",
+    storagePath: row.storage_path ?? undefined,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
   };
 }
