@@ -6,6 +6,7 @@ import { useForm } from "react-hook-form";
 import { CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
+import { Notice } from "@/components/ui/notice";
 import { journalProfiles } from "@/modules/journals/profiles";
 import { newProjectSchema, type NewProjectInput } from "@/modules/projects/schemas";
 
@@ -30,6 +31,9 @@ export function NewProjectForm() {
   return (
     <Card>
       <CardBody>
+        <Notice title="Author-owned project shell" tone="safety" className="mb-6">
+          CiteTrace will not generate sources or research claims here. Use this form to define the manuscript workspace that authors will later verify.
+        </Notice>
         {created ? (
           <div className="rounded-md border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
             <div className="flex items-center gap-2 font-semibold"><CheckCircle2 className="h-5 w-5" /> Project captured in local MVP state</div>
@@ -87,7 +91,7 @@ export function NewProjectForm() {
               </select>
             </Field>
           </div>
-          <Button type="submit" className="w-fit">Create local MVP project</Button>
+          <Button type="submit" className="w-full sm:w-fit">Create local MVP project</Button>
         </form>
       </CardBody>
     </Card>

@@ -9,6 +9,7 @@
 body {
   background: #f7f8f5;
   color: #17202a;
+  min-width: 320px;
 }
 
 input,
@@ -19,4 +20,12 @@ select {
 
 ::selection {
   background: rgba(37, 109, 123, 0.2);
+}
+
+button,
+a,
+input,
+textarea,
+select {
+  -webkit-tap-highlight-color: transparent;
 }

@@ -1,10 +1,23 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ClipboardCheck, History, ListChecks, ShieldCheck } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ClipboardCheck,
+  FileText,
+  History,
+  LayoutDashboard,
+  ListChecks,
+  Plus,
+  ShieldCheck,
+  TableProperties
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Notice } from "@/components/ui/notice";
 import { formatDate } from "@/lib/utils";
 import type { AuditLogEvent, ChecklistItem, EvidenceItem, ManuscriptProject, ManuscriptSection, ReviewStatus } from "@/modules/core/types";
 import { runDeterministicIntegrityReview } from "@/modules/integrity/integrity-checker";
@@ -15,7 +28,16 @@ import { initialEvidenceItems, initialManuscriptSections, mockAuditEvents } from
 const tabs = ["Overview", "Journal Checklist", "Evidence Matrix", "Manuscript Sections", "Integrity Review", "Audit Log"] as const;
 type Tab = (typeof tabs)[number];
 
-const inputClass = "w-full rounded-md border border-slate-300 bg-white px-2 py-2 text-sm outline-none focus:border-mineral focus:ring-2 focus:ring-cyan-100";
+const tabIcons: Record<Tab, React.ComponentType<{ className?: string }>> = {
+  Overview: LayoutDashboard,
+  "Journal Checklist": ListChecks,
+  "Evidence Matrix": TableProperties,
+  "Manuscript Sections": FileText,
+  "Integrity Review": ShieldCheck,
+  "Audit Log": History
+};
+
+const inputClass = "w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-mineral focus:ring-2 focus:ring-cyan-100";
 
 export function WorkspaceClient({ project, profile }: { project: ManuscriptProject; profile: JournalProfile }) {
   const [activeTab, setActiveTab] = useState<Tab>("Overview");
@@ -35,12 +57,20 @@ export function WorkspaceClient({ project, profile }: { project: ManuscriptProje
 
   return (
     <div>
-      <div className="flex flex-wrap gap-2 border-b border-slate-200">
-        {tabs.map((tab) => (
-          <button key={tab} className={`rounded-t-md px-4 py-3 text-sm font-semibold ${activeTab === tab ? "bg-white text-mineral shadow-sm" : "text-slate-600 hover:text-ink"}`} onClick={() => setActiveTab(tab)}>
-            {tab}
-          </button>
-        ))}
+      <div className="sticky top-[121px] z-20 -mx-4 overflow-x-auto border-y border-slate-200 bg-paper/95 px-4 py-2 backdrop-blur sm:top-[73px] sm:mx-0 sm:rounded-lg sm:border sm:bg-white">
+        {tabs.map((tab) => {
+          const Icon = tabIcons[tab];
+          return (
+            <button
+              key={tab}
+              className={`mr-2 inline-flex min-h-10 shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm font-semibold transition ${activeTab === tab ? "bg-ink text-white shadow-sm" : "bg-white text-slate-600 hover:text-ink"}`}
+              onClick={() => setActiveTab(tab)}
+            >
+              <Icon className="h-4 w-4" />
+              <span>{tab}</span>
+            </button>
+          );
+        })}
       </div>
       <div className="mt-6">
         {activeTab === "Overview" ? <Overview project={project} profile={profile} checklistItems={checklistItems} issueCount={integrityIssues.length} /> : null}
@@ -55,19 +85,26 @@ export function WorkspaceClient({ project, profile }: { project: ManuscriptProje
 }
 
 function Overview({ project, profile, checklistItems, issueCount }: { project: ManuscriptProject; profile: JournalProfile; checklistItems: ChecklistItem[]; issueCount: number }) {
+  const missingChecklistItems = checklistItems.filter((item) => item.status === "Missing").length;
+
   return (
     <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
       <Card>
         <CardHeader>
-          <h2 className="text-xl font-semibold">{project.title}</h2>
-          <p className="mt-2 text-sm text-slate-600">{project.abstractOrIdea}</p>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h2 className="text-xl font-semibold">{project.title}</h2>
+              <p className="mt-2 text-sm leading-6 text-slate-600">{project.abstractOrIdea}</p>
+            </div>
+            <Badge tone={project.status === "Drafting" ? "warn" : "neutral"} className="w-fit">{project.status}</Badge>
+          </div>
         </CardHeader>
         <CardBody>
-          <div className="grid gap-3 text-sm">
-            <div><strong>Research field:</strong> {project.researchField}</div>
-            <div><strong>Article type:</strong> {project.articleType}</div>
-            <div><strong>Target journal:</strong> {project.targetJournal}</div>
-            <div><strong>Updated:</strong> {formatDate(project.updatedAt)}</div>
+          <div className="grid gap-3 text-sm text-slate-700">
+            <div><strong className="text-ink">Research field:</strong> {project.researchField}</div>
+            <div><strong className="text-ink">Article type:</strong> {project.articleType}</div>
+            <div><strong className="text-ink">Target journal:</strong> {project.targetJournal}</div>
+            <div><strong className="text-ink">Updated:</strong> {formatDate(project.updatedAt)}</div>
             <div className="flex flex-wrap gap-2">{project.keywords.map((keyword) => <Badge key={keyword}>{keyword}</Badge>)}</div>
           </div>
         </CardBody>
@@ -75,14 +112,18 @@ function Overview({ project, profile, checklistItems, issueCount }: { project: M
       <Card>
         <CardHeader>
           <h2 className="text-xl font-semibold">MVP readiness</h2>
+          <p className="mt-1 text-sm text-slate-600">Local rule checks and checklist status for the current working session.</p>
         </CardHeader>
         <CardBody>
           <div className="grid gap-4">
-            <Metric icon={<ListChecks />} label="Checklist items" value={String(checklistItems.length)} />
-            <Metric icon={<ShieldCheck />} label="Deterministic issues" value={String(issueCount)} />
-            <Metric icon={<ClipboardCheck />} label="Journal profile" value={profile.publisherStyle} />
+            <Metric icon={<ListChecks className="h-4 w-4" />} label="Checklist items" value={String(checklistItems.length)} />
+            <Metric icon={<AlertTriangle className="h-4 w-4" />} label="Missing checklist items" value={String(missingChecklistItems)} />
+            <Metric icon={<ShieldCheck className="h-4 w-4" />} label="Deterministic issues" value={String(issueCount)} />
+            <Metric icon={<ClipboardCheck className="h-4 w-4" />} label="Journal profile" value={profile.publisherStyle} />
           </div>
-          <p className="mt-5 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Do not submit without human review and journal-specific disclosure.</p>
+          <Notice title="Submission boundary" tone="warning" className="mt-5">
+            Do not submit without human review, source verification, and journal-specific disclosure.
+          </Notice>
         </CardBody>
       </Card>
     </div>
@@ -91,9 +132,9 @@ function Overview({ project, profile, checklistItems, issueCount }: { project: M
 
 function Metric({ icon, label, value }: { icon: React.ReactElement; label: string; value: string }) {
   return (
-    <div className="flex items-center justify-between rounded-md border border-slate-200 p-3">
+    <div className="flex items-center justify-between gap-3 rounded-md border border-slate-200 p-3">
       <span className="flex items-center gap-2 text-sm text-slate-600">{icon}{label}</span>
-      <span className="font-semibold">{value}</span>
+      <span className="text-right font-semibold">{value}</span>
     </div>
   );
 }
@@ -101,7 +142,10 @@ function Metric({ icon, label, value }: { icon: React.ReactElement; label: strin
 function JournalChecklist({ items }: { items: ChecklistItem[] }) {
   return (
     <Card>
-      <CardHeader><h2 className="text-xl font-semibold">Journal checklist</h2></CardHeader>
+      <CardHeader>
+        <h2 className="text-xl font-semibold">Journal checklist</h2>
+        <p className="mt-1 text-sm text-slate-600">Starter profile requirements. Authors must verify against the current journal guide.</p>
+      </CardHeader>
       <CardBody>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] text-left text-sm">
@@ -111,9 +155,9 @@ function JournalChecklist({ items }: { items: ChecklistItem[] }) {
             <tbody>
               {items.map((item) => (
                 <tr key={item.id} className="border-b border-slate-100 align-top">
-                  <td className="py-3 font-medium">{item.requirementName}</td>
-                  <td className="py-3"><Badge tone={item.status === "Complete" ? "good" : item.status === "Missing" ? "danger" : "warn"}>{item.status}</Badge></td>
-                  <td className="py-3 text-slate-600">{item.notes}</td>
+                  <td className="py-3 pr-4 font-medium">{item.requirementName}</td>
+                  <td className="py-3 pr-4"><Badge tone={item.status === "Complete" ? "good" : item.status === "Missing" ? "danger" : "warn"}>{item.status}</Badge></td>
+                  <td className="py-3 pr-4 text-slate-600">{item.notes}</td>
                   <td className="py-3 text-slate-600">{item.recommendedAction}</td>
                 </tr>
               ))}
@@ -131,39 +175,79 @@ function EvidenceMatrix({ items, setItems, onAudit }: { items: EvidenceItem[]; s
     setItems([...items, { id: `evidence-${Date.now()}`, claim: "", sourceTitle: "", authors: "", year: "", doiOrUrl: "", evidenceExcerpt: "", evidenceStrength: "Unsupported", claimType: "Direct evidence", needsAuthorReview: true, notes: "" }]);
     onAudit("evidence item added", "Blank evidence row added for author verification.");
   };
+
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-xl font-semibold">Evidence matrix</h2>
-          <Button type="button" onClick={addRow}>Add row</Button>
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-xl font-semibold">Evidence matrix</h2>
+            <p className="mt-1 text-sm text-slate-600">Add only author-verified sources. Blank rows stay visibly unsupported until evidence is supplied.</p>
+          </div>
+          <Button type="button" onClick={addRow} className="w-full sm:w-auto"><Plus className="h-4 w-4" /> Add row</Button>
         </div>
       </CardHeader>
       <CardBody>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[1400px] text-left text-sm">
-            <thead className="border-b text-slate-500">
-              <tr>{["Claim", "Source title", "Authors", "Year", "DOI or URL", "Evidence excerpt", "Strength", "Claim type", "Review", "Notes", ""].map((header) => <th key={header} className="px-2 py-2">{header}</th>)}</tr>
-            </thead>
-            <tbody>
-              {items.map((item) => (
-                <tr key={item.id} className="border-b border-slate-100 align-top">
-                  <td className="p-2"><textarea className={inputClass} rows={2} value={item.claim} onChange={(event) => update(item.id, { claim: event.target.value })} /></td>
-                  <td className="p-2"><input className={inputClass} value={item.sourceTitle} onChange={(event) => update(item.id, { sourceTitle: event.target.value })} /></td>
-                  <td className="p-2"><input className={inputClass} value={item.authors} onChange={(event) => update(item.id, { authors: event.target.value })} /></td>
-                  <td className="p-2"><input className={inputClass} value={item.year} onChange={(event) => update(item.id, { year: event.target.value })} /></td>
-                  <td className="p-2"><input className={inputClass} value={item.doiOrUrl} onChange={(event) => update(item.id, { doiOrUrl: event.target.value })} /></td>
-                  <td className="p-2"><textarea className={inputClass} rows={2} value={item.evidenceExcerpt} onChange={(event) => update(item.id, { evidenceExcerpt: event.target.value })} /></td>
-                  <td className="p-2"><select className={inputClass} value={item.evidenceStrength} onChange={(event) => update(item.id, { evidenceStrength: event.target.value as EvidenceItem["evidenceStrength"] })}>{["Strong", "Moderate", "Weak", "Unsupported"].map((v) => <option key={v}>{v}</option>)}</select></td>
-                  <td className="p-2"><select className={inputClass} value={item.claimType} onChange={(event) => update(item.id, { claimType: event.target.value as EvidenceItem["claimType"] })}>{["Direct evidence", "Inference", "Background", "Author's own result"].map((v) => <option key={v}>{v}</option>)}</select></td>
-                  <td className="p-2"><select className={inputClass} value={item.needsAuthorReview ? "Yes" : "No"} onChange={(event) => update(item.id, { needsAuthorReview: event.target.value === "Yes" })}><option>Yes</option><option>No</option></select></td>
-                  <td className="p-2"><input className={inputClass} value={item.notes} onChange={(event) => update(item.id, { notes: event.target.value })} /></td>
-                  <td className="p-2"><Button type="button" variant="subtle" onClick={() => setItems(items.filter((row) => row.id !== item.id))}>Delete</Button></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        {items.length === 0 ? (
+          <EmptyState
+            title="No evidence rows yet"
+            description="Add a row when you have a verified source, excerpt, dataset, or author result to connect to a manuscript claim."
+            action={<Button type="button" onClick={addRow}><Plus className="h-4 w-4" /> Add evidence row</Button>}
+          />
+        ) : (
+          <div className="grid gap-4">
+            {items.map((item, index) => (
+              <div key={item.id} className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+                <div className="flex flex-col gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-semibold text-ink">Evidence row {index + 1}</span>
+                    <Badge tone={item.evidenceStrength === "Strong" ? "good" : item.evidenceStrength === "Unsupported" ? "danger" : item.evidenceStrength === "Weak" ? "warn" : "info"}>
+                      {item.evidenceStrength}
+                    </Badge>
+                    {item.needsAuthorReview ? <Badge tone="warn">Needs author review</Badge> : <Badge tone="good">Reviewed</Badge>}
+                  </div>
+                  <Button type="button" variant="subtle" onClick={() => setItems(items.filter((row) => row.id !== item.id))}>Delete</Button>
+                </div>
+                <div className="mt-4 grid gap-4 lg:grid-cols-2">
+                  <Field label="Claim">
+                    <textarea className={inputClass} rows={3} value={item.claim} onChange={(event) => update(item.id, { claim: event.target.value })} placeholder="Enter an author-verified claim or leave blank." />
+                  </Field>
+                  <Field label="Evidence excerpt">
+                    <textarea className={inputClass} rows={3} value={item.evidenceExcerpt} onChange={(event) => update(item.id, { evidenceExcerpt: event.target.value })} placeholder="Paste a short source excerpt. Do not invent evidence." />
+                  </Field>
+                  <Field label="Source title">
+                    <input className={inputClass} value={item.sourceTitle} onChange={(event) => update(item.id, { sourceTitle: event.target.value })} />
+                  </Field>
+                  <Field label="Authors">
+                    <input className={inputClass} value={item.authors} onChange={(event) => update(item.id, { authors: event.target.value })} />
+                  </Field>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Year">
+                      <input className={inputClass} value={item.year} onChange={(event) => update(item.id, { year: event.target.value })} />
+                    </Field>
+                    <Field label="DOI or URL">
+                      <input className={inputClass} value={item.doiOrUrl} onChange={(event) => update(item.id, { doiOrUrl: event.target.value })} />
+                    </Field>
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Evidence strength">
+                      <select className={inputClass} value={item.evidenceStrength} onChange={(event) => update(item.id, { evidenceStrength: event.target.value as EvidenceItem["evidenceStrength"] })}>{["Strong", "Moderate", "Weak", "Unsupported"].map((value) => <option key={value}>{value}</option>)}</select>
+                    </Field>
+                    <Field label="Claim type">
+                      <select className={inputClass} value={item.claimType} onChange={(event) => update(item.id, { claimType: event.target.value as EvidenceItem["claimType"] })}>{["Direct evidence", "Inference", "Background", "Author's own result"].map((value) => <option key={value}>{value}</option>)}</select>
+                    </Field>
+                  </div>
+                  <Field label="Needs author review">
+                    <select className={inputClass} value={item.needsAuthorReview ? "Yes" : "No"} onChange={(event) => update(item.id, { needsAuthorReview: event.target.value === "Yes" })}><option>Yes</option><option>No</option></select>
+                  </Field>
+                  <Field label="Notes">
+                    <input className={inputClass} value={item.notes} onChange={(event) => update(item.id, { notes: event.target.value })} />
+                  </Field>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </CardBody>
     </Card>
   );
@@ -173,17 +257,18 @@ function SectionEditor({ sections, setSections, onAudit }: { sections: Manuscrip
   const update = (id: string, patch: Partial<ManuscriptSection>) => {
     setSections(sections.map((section) => (section.id === id ? { ...section, ...patch, lastUpdated: new Date().toISOString() } : section)));
   };
+
   return (
     <div className="grid gap-5">
       {sections.map((section) => (
         <Card key={section.id}>
           <CardHeader>
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <h2 className="text-lg font-semibold">{section.name}</h2>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex w-full flex-wrap gap-2 sm:w-auto">
                 <Badge>{section.linkedEvidenceCount} linked evidence</Badge>
                 <Badge tone={section.unsupportedClaimCount > 0 ? "danger" : "good"}>{section.unsupportedClaimCount} unsupported</Badge>
-                <select className={inputClass} value={section.authorReviewStatus} onChange={(event) => update(section.id, { authorReviewStatus: event.target.value as ReviewStatus })}>
+                <select aria-label={`${section.name} author review status`} className={`${inputClass} sm:w-auto`} value={section.authorReviewStatus} onChange={(event) => update(section.id, { authorReviewStatus: event.target.value as ReviewStatus })}>
                   {["Not started", "Drafted", "Needs Review", "Approved"].map((status) => <option key={status}>{status}</option>)}
                 </select>
               </div>
@@ -206,6 +291,10 @@ function SectionEditor({ sections, setSections, onAudit }: { sections: Manuscrip
 }
 
 function IntegrityReview({ issues }: { issues: ReturnType<typeof runDeterministicIntegrityReview> }) {
+  const high = issues.filter((issue) => issue.severity === "High").length;
+  const medium = issues.filter((issue) => issue.severity === "Medium").length;
+  const low = issues.filter((issue) => issue.severity === "Low").length;
+
   return (
     <Card>
       <CardHeader>
@@ -213,41 +302,81 @@ function IntegrityReview({ issues }: { issues: ReturnType<typeof runDeterministi
         <p className="mt-1 text-sm text-slate-600">Rule-based checks only. This is not a full AI review.</p>
       </CardHeader>
       <CardBody>
-        <div className="grid gap-3">
-          {issues.map((issue) => (
-            <div key={issue.id} className="rounded-md border border-slate-200 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="font-semibold">{issue.issueTitle}</h3>
-                <Badge tone={issue.severity === "High" ? "danger" : issue.severity === "Medium" ? "warn" : "neutral"}>{issue.severity}</Badge>
-              </div>
-              <p className="mt-2 text-sm text-slate-600">{issue.explanation}</p>
-              <p className="mt-2 text-sm font-medium text-ink">{issue.recommendedFix}</p>
-            </div>
-          ))}
+        <div className="mb-5 grid gap-3 sm:grid-cols-3">
+          <SeverityMetric label="High" value={high} tone="danger" />
+          <SeverityMetric label="Medium" value={medium} tone="warn" />
+          <SeverityMetric label="Low" value={low} tone="neutral" />
         </div>
+        {issues.length === 0 ? (
+          <EmptyState title="No deterministic issues found" description="This only means the MVP rule checks did not find issues. Human source and journal review are still required." />
+        ) : (
+          <div className="grid gap-3">
+            {issues.map((issue) => (
+              <div key={issue.id} className="rounded-md border border-slate-200 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="flex items-center gap-2 font-semibold">
+                    {issue.severity === "High" ? <AlertTriangle className="h-4 w-4 text-red-700" /> : <CheckCircle2 className="h-4 w-4 text-mineral" />}
+                    {issue.issueTitle}
+                  </h3>
+                  <Badge tone={issue.severity === "High" ? "danger" : issue.severity === "Medium" ? "warn" : "neutral"}>{issue.severity}</Badge>
+                </div>
+                <p className="mt-2 text-sm text-slate-600">{issue.explanation}</p>
+                <p className="mt-2 text-sm font-medium text-ink">{issue.recommendedFix}</p>
+              </div>
+            ))}
+          </div>
+        )}
       </CardBody>
     </Card>
+  );
+}
+
+function SeverityMetric({ label, value, tone }: { label: string; value: number; tone: "danger" | "warn" | "neutral" }) {
+  return (
+    <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+      <div className="flex items-center justify-between">
+        <span className="text-sm font-medium text-slate-600">{label}</span>
+        <Badge tone={tone}>{value}</Badge>
+      </div>
+      <div className="mt-2 text-2xl font-semibold text-ink">{value}</div>
+    </div>
   );
 }
 
 function AuditLog({ events }: { events: AuditLogEvent[] }) {
   return (
     <Card>
-      <CardHeader><h2 className="text-xl font-semibold">Audit log</h2></CardHeader>
+      <CardHeader>
+        <h2 className="text-xl font-semibold">Audit log</h2>
+        <p className="mt-1 text-sm text-slate-600">MVP local events that show the kind of accountability trail CiteTrace will persist later.</p>
+      </CardHeader>
       <CardBody>
-        <div className="grid gap-3">
-          {events.map((event) => (
-            <div key={event.id} className="flex gap-3 rounded-md border border-slate-200 p-4">
-              <History className="mt-1 h-5 w-5 text-mineral" />
-              <div>
-                <div className="font-semibold">{event.action}</div>
-                <p className="text-sm text-slate-600">{event.details}</p>
-                <p className="mt-1 text-xs text-slate-500">{event.actor} · {formatDate(event.createdAt)}</p>
+        {events.length === 0 ? (
+          <EmptyState title="No audit events yet" description="Project actions, evidence edits, section updates, and review runs will appear here." />
+        ) : (
+          <div className="grid gap-3">
+            {events.map((event) => (
+              <div key={event.id} className="flex gap-3 rounded-md border border-slate-200 p-4">
+                <History className="mt-1 h-5 w-5 shrink-0 text-mineral" />
+                <div>
+                  <div className="font-semibold">{event.action}</div>
+                  <p className="text-sm text-slate-600">{event.details}</p>
+                  <p className="mt-1 text-xs text-slate-500">{event.actor} - {formatDate(event.createdAt)}</p>
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </CardBody>
     </Card>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="grid gap-1 text-sm font-medium text-ink">
+      {label}
+      {children}
+    </label>
   );
 }

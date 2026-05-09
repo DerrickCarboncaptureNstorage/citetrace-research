@@ -17,7 +17,7 @@ export default async function ProjectWorkspacePage({ params }: { params: Promise
   return (
     <AppShell>
       <SafetyBanner />
-      <main className="mx-auto max-w-7xl px-6 py-10">
+      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
         <Badge tone="info">Project workspace</Badge>
         <h1 className="mt-3 text-3xl font-semibold">{project.title}</h1>
         <p className="mt-2 max-w-3xl text-slate-600">Evidence matrix, journal checklist, manuscript sections, deterministic integrity checks, and audit trail for author-reviewed drafting.</p>

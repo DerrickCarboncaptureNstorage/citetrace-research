@@ -1,9 +1,10 @@
-import { ArrowRight, CheckCircle2, Database, FileSearch, Landmark, ShieldCheck } from "lucide-react";
+import { ArrowRight, CheckCircle2, Database, FileCheck2, FileSearch, Landmark, ShieldCheck } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
 import { SafetyBanner } from "@/components/safety-banner";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
+import { Notice } from "@/components/ui/notice";
 
 const valueCards = [
   ["Evidence traceability", "Connect major claims to uploaded literature, source passages, datasets, DOI or URL fields, and author review status."],
@@ -18,25 +19,44 @@ export default function HomePage() {
     <AppShell>
       <main>
         <section className="bg-white">
-          <div className="mx-auto grid max-w-7xl gap-10 px-6 py-20 lg:grid-cols-[1.1fr_0.9fr] lg:items-center">
+          <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-[1.05fr_0.95fr] lg:items-center">
             <div>
               <Badge tone="info">Journal-ready manuscripts backed by traceable evidence</Badge>
-              <h1 className="mt-6 max-w-4xl text-5xl font-semibold leading-tight tracking-normal text-ink md:text-6xl">
+              <h1 className="mt-6 max-w-4xl text-4xl font-semibold leading-tight tracking-normal text-ink sm:text-5xl md:text-6xl">
                 CiteTrace Research
               </h1>
-              <p className="mt-6 max-w-2xl text-lg leading-8 text-slate-650">
+              <p className="mt-6 max-w-2xl text-lg leading-8 text-slate-700">
                 An evidence-traceable, journal-specific manuscript co-pilot for CCUS, geoscience, environmental science, and energy-transition researchers.
               </p>
-              <div className="mt-8 flex flex-wrap gap-3">
-                <ButtonLink href="/dashboard">
-                  Open dashboard <ArrowRight className="ml-2 h-4 w-4" />
+              <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+                <ButtonLink href="/dashboard" className="w-full sm:w-auto">
+                  Open dashboard <ArrowRight className="h-4 w-4" />
                 </ButtonLink>
-                <ButtonLink href="/dashboard/new" variant="secondary">
+                <ButtonLink href="/dashboard/new" variant="secondary" className="w-full sm:w-auto">
                   Create manuscript project
                 </ButtonLink>
               </div>
+              <div className="mt-8 grid max-w-2xl gap-3 sm:grid-cols-3">
+                {[
+                  ["Trace", "Claim-to-source review"],
+                  ["Check", "Journal requirements"],
+                  ["Approve", "Human sign-off"]
+                ].map(([label, value]) => (
+                  <div key={label} className="rounded-lg border border-slate-200 bg-paper p-4">
+                    <div className="text-sm font-semibold text-mineral">{label}</div>
+                    <div className="mt-1 text-sm text-slate-700">{value}</div>
+                  </div>
+                ))}
+              </div>
             </div>
             <div className="rounded-lg border border-slate-200 bg-paper p-6 shadow-panel">
+              <div className="mb-5 flex items-center justify-between gap-3 border-b border-slate-200 pb-4">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">MVP workspace preview</p>
+                  <h2 className="mt-1 text-xl font-semibold text-ink">Author-reviewed manuscript flow</h2>
+                </div>
+                <FileCheck2 className="h-8 w-8 text-mineral" />
+              </div>
               <div className="grid gap-4">
                 {[
                   ["Unsupported claim visibility", "Claims marked weak or unsupported are surfaced for author review."],
@@ -56,7 +76,7 @@ export default function HomePage() {
           </div>
         </section>
         <SafetyBanner />
-        <section className="mx-auto max-w-7xl px-6 py-16">
+        <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-16">
           <div className="grid gap-5 md:grid-cols-3">
             {valueCards.map(([title, body], index) => {
               const Icon = valueIcons[index];
@@ -71,15 +91,18 @@ export default function HomePage() {
               );
             })}
           </div>
-          <div className="mt-12 grid gap-8 rounded-lg border border-slate-200 bg-white p-8 md:grid-cols-[0.7fr_1.3fr]">
+          <div className="mt-12 grid gap-8 rounded-lg border border-slate-200 bg-white p-6 shadow-panel sm:p-8 md:grid-cols-[0.7fr_1.3fr]">
             <div>
               <Database className="h-8 w-8 text-mineral" />
               <h2 className="mt-4 text-2xl font-semibold">Built for technical research domains</h2>
             </div>
-            <p className="text-base leading-8 text-slate-650">
+            <p className="text-base leading-8 text-slate-700">
               CiteTrace focuses on workflows where source fidelity matters: CCUS, geoscience, environmental science, and energy-transition research. The MVP does not invent sources, citations, DOIs, datasets, journal rules, or claims. It gives authors structured places to verify evidence, disclose AI assistance, and check journal requirements before submission.
             </p>
           </div>
+          <Notice title="Responsible AI boundary" tone="safety" className="mt-6">
+            CiteTrace supports research writing workflows, but authors remain responsible for source verification, disclosure, journal compliance, and final submission decisions.
+          </Notice>
         </section>
       </main>
     </AppShell>
