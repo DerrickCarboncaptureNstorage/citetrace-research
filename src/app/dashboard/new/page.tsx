@@ -1,9 +1,14 @@
 import { AppShell } from "@/components/layout/app-shell";
 import { SafetyBanner } from "@/components/safety-banner";
 import { Badge } from "@/components/ui/badge";
+import { requireUserOrDemo } from "@/modules/auth/guards";
 import { NewProjectForm } from "./new-project-form";
 
-export default function NewProjectPage() {
+export const dynamic = "force-dynamic";
+
+export default async function NewProjectPage() {
+  await requireUserOrDemo("/dashboard/new");
+
   return (
     <AppShell>
       <SafetyBanner />

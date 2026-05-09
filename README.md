@@ -56,16 +56,35 @@ Phase 2 adds a typed Supabase persistence foundation for:
 - manuscript sections
 - audit log events
 
-The app uses Supabase when environment variables and an authenticated user are available. If Supabase is not configured, unavailable, or auth is not ready, the app remains usable with safe demo fallback data and visible notices.
+The app uses Supabase when environment variables and an authenticated user are available. If Supabase environment variables are not configured, the app remains usable with safe demo fallback data and visible notices. If Supabase is configured, dashboard and project workspace routes require sign in.
 
 Apply migrations in order:
 
 ```text
 supabase/migrations/0001_initial_schema.sql
 supabase/migrations/0002_persistence_foundation.sql
+supabase/migrations/0003_auth_and_audit_policies.sql
 ```
 
-The schema is RLS-ready. User-owned tables include `user_id` fields and policies that scope access to `auth.uid()`. Authentication UI and session-aware route protection are intentionally left for the next phase.
+The schema is RLS-ready. User-owned tables include `user_id` fields and policies that scope access to `auth.uid()`.
+
+## Supabase Auth
+
+Phase 3 adds Supabase Auth support:
+
+- sign up at `/auth/sign-up`
+- sign in at `/auth/sign-in`
+- sign out from the app header
+- server-side session detection for dashboard and project workspace routes
+- authenticated ownership for projects, evidence items, manuscript sections, and audit logs
+
+RLS assumptions:
+
+- `manuscript_projects.user_id = auth.uid()`
+- `evidence_items.user_id = auth.uid()`
+- `manuscript_sections.user_id = auth.uid()`
+- `audit_logs.user_id = auth.uid()`
+- project route handlers and server actions always use the authenticated user from the Supabase session
 
 ## Project Structure
 
@@ -88,18 +107,18 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 
 - Enterprise-grade landing page with research integrity language
 - Dashboard with Supabase-backed project loading and demo fallback
-- Validated new project form with persistence action scaffold
+- Validated new project form with authenticated Supabase persistence
 - Journal profile templates for Elsevier-style, Springer Nature-style, and generic academic journals
 - Project workspace with Overview, Journal Checklist, Evidence Matrix, Manuscript Sections, Integrity Review, and Audit Log
-- Editable evidence matrix with Supabase save action and local fallback
-- Editable section-based manuscript editor with Supabase save action and local fallback
+- Editable evidence matrix with authenticated Supabase save action and local fallback when env vars are absent
+- Editable section-based manuscript editor with authenticated Supabase save action and local fallback when env vars are absent
 - Deterministic integrity review that flags unsupported evidence, missing identifiers, weak evidence, empty sections, missing required statements, missing checklist items, and unapproved sections
 - Multi-agent TypeScript skeleton for LiteratureAgent, EvidenceAgent, DraftingAgent, IntegrityAgent, and JournalComplianceAgent
 
 ## Current MVP Limitations
 
-- Authentication and route protection are not implemented yet.
-- RLS policies require authenticated users for real persistence.
+- Full organization/team membership is not implemented yet.
+- Email confirmation behavior depends on the Supabase Auth project settings.
 - No PDF ingestion, DOI lookup, RAG, LLM drafting, citation verification, or export pipeline is implemented yet.
 - Agent classes intentionally return: `Not implemented in MVP. Requires RAG/LLM integration.`
 - Journal profiles are starter templates and must be verified against each journal's current author instructions.

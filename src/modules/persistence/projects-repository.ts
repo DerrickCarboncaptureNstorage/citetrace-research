@@ -10,7 +10,7 @@ function fallback<T>(data: T, notice = fallbackNotice): PersistenceResult<T> {
 }
 
 async function getSupabaseReadClient() {
-  const supabase = createSupabaseServerClient();
+  const supabase = await createSupabaseServerClient();
   if (!supabase) {
     return { supabase: null, notice: fallbackNotice };
   }
@@ -35,6 +35,7 @@ export async function listProjects(): Promise<PersistenceResult<ManuscriptProjec
   const { data, error } = await supabase
     .from("manuscript_projects")
     .select("*")
+    .eq("user_id", (await supabase.auth.getUser()).data.user?.id ?? "")
     .order("updated_at", { ascending: false });
 
   if (error || !data) {
@@ -54,6 +55,7 @@ export async function getProject(projectId: string): Promise<PersistenceResult<M
     .from("manuscript_projects")
     .select("*")
     .eq("id", projectId)
+    .eq("user_id", (await supabase.auth.getUser()).data.user?.id ?? "")
     .maybeSingle();
 
   if (error) {

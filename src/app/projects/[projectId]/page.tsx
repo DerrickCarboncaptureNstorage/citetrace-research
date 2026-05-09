@@ -3,11 +3,15 @@ import { AppShell } from "@/components/layout/app-shell";
 import { SafetyBanner } from "@/components/safety-banner";
 import { Badge } from "@/components/ui/badge";
 import { getJournalProfile } from "@/modules/journals/profiles";
+import { requireUserOrDemo } from "@/modules/auth/guards";
 import { getProject, getProjectWorkspace } from "@/modules/persistence/projects-repository";
 import { WorkspaceClient } from "./workspace-client";
 
+export const dynamic = "force-dynamic";
+
 export default async function ProjectWorkspacePage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await params;
+  await requireUserOrDemo(`/projects/${projectId}`);
   const [projectResult, workspaceResult] = await Promise.all([
     getProject(projectId),
     getProjectWorkspace(projectId)

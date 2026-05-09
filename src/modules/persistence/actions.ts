@@ -16,7 +16,7 @@ type PersistenceActionResult<T = unknown> = {
 };
 
 async function requireSupabaseUser() {
-  const supabase = createSupabaseServerClient();
+  const supabase = await createSupabaseServerClient();
   if (!supabase) {
     return {
       supabase: null,
@@ -30,7 +30,7 @@ async function requireSupabaseUser() {
     return {
       supabase,
       userId: null,
-      message: "Supabase is configured, but no authenticated user is available yet. Persistence is ready for the auth phase; keeping changes in local mode."
+      message: "Please sign in to save CiteTrace projects and evidence to Supabase."
     };
   }
 
@@ -188,7 +188,7 @@ export async function appendAuditLogAction(projectId: string, event: Pick<AuditL
 }
 
 async function appendAuditLog(projectId: string, action: string, details: string, userId: string, actor = "Author"): Promise<PersistenceActionResult> {
-  const supabase = createSupabaseServerClient();
+  const supabase = await createSupabaseServerClient();
   if (!supabase) {
     return { ok: false, mode: "mock", message: "Supabase environment variables are not configured." };
   }

@@ -8,9 +8,13 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Notice } from "@/components/ui/notice";
 import { formatDate } from "@/lib/utils";
+import { requireUserOrDemo } from "@/modules/auth/guards";
 import { listProjects } from "@/modules/persistence/projects-repository";
 
+export const dynamic = "force-dynamic";
+
 export default async function DashboardPage() {
+  await requireUserOrDemo("/dashboard");
   const projectsResult = await listProjects();
   const projects = projectsResult.data;
   const draftingCount = projects.filter((project) => project.status === "Drafting").length;

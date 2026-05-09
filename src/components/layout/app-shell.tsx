@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { BookOpenCheck, FileText, ShieldCheck } from "lucide-react";
+import { AuthStatus } from "@/components/auth/auth-status";
 import { ButtonLink } from "@/components/ui/button";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -16,10 +17,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Link href="/dashboard/new">New project</Link>
             <span className="flex shrink-0 items-center gap-1"><ShieldCheck className="h-4 w-4" /> Author verification required</span>
           </nav>
-          <ButtonLink href="/dashboard" variant="secondary">
-            <FileText className="h-4 w-4" />
-            Open MVP
-          </ButtonLink>
+          <div className="flex items-center gap-2">
+            <ButtonLink href="/dashboard" variant="secondary">
+              <FileText className="h-4 w-4" />
+              Open MVP
+            </ButtonLink>
+            <AuthStatus />
+          </div>
         </div>
       </header>
       {children}
