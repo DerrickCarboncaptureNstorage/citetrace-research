@@ -151,7 +151,7 @@ export function chunkPlainText(input: ChunkingInput): DocumentChunk[] {
         pageNumber: pages.length > 1 ? pageIndex + 1 : undefined,
         sectionHeading,
         tokenCount: estimateTokenCount(trimmed),
-        embeddingStatus: "Not embedded",
+        embeddingStatus: "Not started",
         metadata: {
           section_heading: sectionHeading ?? null,
           chunk_size: chunkSize,

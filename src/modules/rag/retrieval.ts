@@ -81,6 +81,12 @@ export class SupabaseRetrievalService implements EmbeddingService, VectorSearchS
       return { status: "not_configured", message: "Sign in required before storing embeddings.", data: null };
     }
 
+    await supabase
+      .from("document_chunks")
+      .update({ embedding_status: "Pending" })
+      .eq("id", chunk.id)
+      .eq("user_id", userData.user.id);
+
     const embeddingResult = await this.embeddingProvider.embed({ text: chunk.content });
     if (!embeddingResult.embedding) {
       await supabase
@@ -294,7 +300,7 @@ function mapRetrievalRow(row: {
       pageNumber: row.page_number ?? undefined,
       sectionHeading: row.section_heading ?? (typeof row.metadata?.section_heading === "string" ? row.metadata.section_heading : undefined),
       tokenCount: row.token_count ?? undefined,
-      embeddingStatus: row.embedding_status === "Embedded" ? "Embedded" : row.embedding_status === "Failed" ? "Failed" : "Not embedded",
+      embeddingStatus: normalizeEmbeddingStatus(row.embedding_status),
       embeddingModel: row.embedding_model ?? undefined,
       embeddingDimensions: row.embedding_dimensions ?? undefined,
       metadata: row.metadata ?? {},
@@ -316,4 +322,12 @@ function mapRetrievalRow(row: {
     matchType: row.similarity == null ? "keyword" : "vector",
     evidenceExcerpt: content.slice(0, 600)
   };
+}
+
+function normalizeEmbeddingStatus(value?: string | null) {
+  if (value === "Embedded" || value === "Failed" || value === "Pending" || value === "Needs Review") {
+    return value;
+  }
+
+  return "Not started";
 }

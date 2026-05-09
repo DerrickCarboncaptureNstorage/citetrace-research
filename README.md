@@ -70,6 +70,7 @@ supabase/migrations/0003_auth_and_audit_policies.sql
 supabase/migrations/0004_source_library_rag_foundation.sql
 supabase/migrations/0005_embeddings_pgvector_retrieval.sql
 supabase/migrations/0006_source_ingestion_upload_chunking.sql
+supabase/migrations/0007_embedding_generation_retrieval_runs.sql
 ```
 
 The schema is RLS-ready. User-owned tables include `user_id` fields and policies that scope access to `auth.uid()`.
@@ -143,6 +144,23 @@ Phase 6 adds a real ingestion foundation:
 
 Phase 6 prepares chunks for Phase 7 embedding generation. It does not call drafting LLMs, generate manuscript claims, infer findings from uploaded data, or invent citations.
 
+## Embedding Generation And Retrieval Queries
+
+Phase 7 connects stored chunks to the embedding and retrieval foundation:
+
+- batch embedding generation for one source document or all project chunks
+- OpenAI-compatible embeddings when `OPENAI_API_KEY` is configured
+- deterministic mock embeddings in demo/development mode when OpenAI is not configured
+- per-chunk embedding lifecycle: Not started, Pending, Embedded, Failed, and Needs Review
+- pgvector-ready embedding storage on `document_chunks.embedding`
+- retrieval query UI in the RAG Pipeline panel
+- vector, keyword, and hybrid retrieval modes
+- retrieval results with source metadata, DOI/URL, evidence excerpt, score, method, and author-review notice
+- visible source-grounded context packet generated from retrieval results
+- audit log events and `rag_runs` records for embedding and retrieval attempts
+
+Retrieval results are not manuscript claims. CiteTrace does not generate manuscript text, source claims, citations, DOIs, papers, or research conclusions in this phase.
+
 ## Project Structure
 
 ```text
@@ -172,6 +190,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Editable section-based manuscript editor with authenticated Supabase save action and local fallback when env vars are absent
 - Source Library tab with manual source metadata, real text/CSV/Markdown ingestion, PDF registration boundary, and chunk viewer
 - RAG Pipeline tab with ingestion, chunking, embedding, retrieval, and last-run status
+- Batch embedding and retrieval query workflow with visible source-grounded context packets
 - Deterministic integrity review that flags unsupported evidence, missing identifiers, weak evidence, empty sections, missing required statements, missing checklist items, and unapproved sections
 - Multi-agent TypeScript skeleton for LiteratureAgent, EvidenceAgent, DraftingAgent, IntegrityAgent, and JournalComplianceAgent
 
@@ -181,7 +200,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Email confirmation behavior depends on the Supabase Auth project settings.
 - PDF text extraction is not configured yet; uploaded PDFs are registered and clearly marked for review.
 - DOI lookup, drafting LLM, citation verification, and export pipeline are not implemented yet.
-- Embedding and retrieval interfaces exist, but no UI action currently launches embedding jobs.
+- Drafting LLMs are not enabled; retrieval results and context packets remain author-reviewed inputs only.
 - Agent classes intentionally return: `Not implemented in MVP. Requires RAG/LLM integration.`
 - Journal profiles are starter templates and must be verified against each journal's current author instructions.
 - The integrity review is deterministic and should not be treated as a full AI review.

@@ -131,7 +131,13 @@ export async function getProjectWorkspace(projectId: string): Promise<Persistenc
         latestRun: latestRagRun,
         ingestionStatus: latestRagRun?.runType === "ingestion" ? latestRagRun.status : anyFailed ? "Failed" : anyExtracted ? "Completed" : sourceCount > 0 ? "Queued" : "Not configured",
         chunkingStatus: anyFailed && !anyChunked ? "Failed" : anyChunked ? "Completed" : sourceCount > 0 ? "Queued" : "Not configured",
-        embeddingStatus: chunkRows.some((chunk) => chunk.embedding_status === "Embedded") ? "Completed" : "Not configured",
+        embeddingStatus: chunkRows.some((chunk) => chunk.embedding_status === "Embedded")
+          ? "Completed"
+          : chunkRows.some((chunk) => chunk.embedding_status === "Failed")
+            ? "Failed"
+            : chunkRows.length > 0
+              ? "Queued"
+              : "Not configured",
         retrievalStatus: latestRagRun?.runType === "retrieval" || latestRagRun?.runType === "context_packet" ? latestRagRun.status : "Not configured"
       }
     },

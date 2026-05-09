@@ -100,7 +100,7 @@ type RagRunRow = {
   id: string;
   user_id?: string | null;
   project_id: string;
-  run_type: "ingestion" | "retrieval" | "context_packet";
+  run_type: "ingestion" | "embedding" | "retrieval" | "context_packet";
   status: string;
   input?: Record<string, unknown> | null;
   output?: Record<string, unknown> | null;
@@ -208,12 +208,20 @@ export function mapDocumentChunk(row: DocumentChunkRow): DocumentChunk {
     pageNumber: row.page_number ?? undefined,
     sectionHeading: row.section_heading ?? (typeof row.metadata?.section_heading === "string" ? row.metadata.section_heading : undefined),
     tokenCount: row.token_count ?? undefined,
-    embeddingStatus: row.embedding_status === "Embedded" ? "Embedded" : row.embedding_status === "Failed" ? "Failed" : "Not embedded",
+    embeddingStatus: normalizeEmbeddingStatus(row.embedding_status),
     embeddingModel: row.embedding_model ?? undefined,
     embeddingDimensions: row.embedding_dimensions ?? undefined,
     metadata: row.metadata ?? {},
     createdAt: row.created_at
   };
+}
+
+function normalizeEmbeddingStatus(value?: string | null) {
+  if (value === "Embedded" || value === "Failed" || value === "Pending" || value === "Needs Review") {
+    return value;
+  }
+
+  return "Not started";
 }
 
 function normalizeIngestionStatus(value?: string | null): SourceIngestionStatus {

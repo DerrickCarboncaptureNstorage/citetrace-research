@@ -24,11 +24,11 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Notice } from "@/components/ui/notice";
 import { formatDate } from "@/lib/utils";
-import type { AuditLogEvent, ChecklistItem, DocumentChunk, EvidenceItem, ManuscriptProject, RagPipelineStatus, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AuditLogEvent, ChecklistItem, DocumentChunk, EvidenceItem, ManuscriptProject, RagPipelineStatus, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 import { runDeterministicIntegrityReview } from "@/modules/integrity/integrity-checker";
 import { buildJournalChecklist } from "@/modules/journals/checklist";
 import type { JournalProfile } from "@/modules/core/types";
-import { appendAuditLogAction, ingestSourceFileAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction } from "@/modules/persistence/actions";
+import { appendAuditLogAction, generateEmbeddingsForProjectAction, generateEmbeddingsForSourceAction, ingestSourceFileAction, runRetrievalQueryAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction } from "@/modules/persistence/actions";
 
 const tabs = ["Overview", "Source Library", "RAG Pipeline", "Journal Checklist", "Evidence Matrix", "Manuscript Sections", "Integrity Review", "Audit Log"] as const;
 type Tab = (typeof tabs)[number];
@@ -75,6 +75,8 @@ export function WorkspaceClient({
   const [auditEvents, setAuditEvents] = useState<AuditLogEvent[]>(initialAuditEvents);
   const [sourceDocuments, setSourceDocuments] = useState<SourceDocument[]>(initialSourceDocuments);
   const [documentChunks, setDocumentChunks] = useState<DocumentChunk[]>(initialDocumentChunks);
+  const [retrievalMatches, setRetrievalMatches] = useState<RetrievalMatch[]>([]);
+  const [contextPacket, setContextPacket] = useState<SourceGroundedContextPacket | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(persistenceNotice ?? null);
   const [isPending, startTransition] = useTransition();
 
@@ -128,6 +130,47 @@ export function WorkspaceClient({
     });
   };
 
+  const mergeUpdatedChunks = (updatedChunks: DocumentChunk[]) => {
+    const updated = new Map(updatedChunks.map((chunk) => [chunk.id, chunk]));
+    const merged = documentChunks.map((chunk) => updated.get(chunk.id) ?? chunk);
+    const newChunks = updatedChunks.filter((chunk) => !documentChunks.some((existing) => existing.id === chunk.id));
+    setDocumentChunks([...newChunks, ...merged]);
+  };
+
+  const embedSource = (sourceDocumentId: string) => {
+    startTransition(async () => {
+      const result = await generateEmbeddingsForSourceAction(project.id, sourceDocumentId, documentChunks);
+      setStatusMessage(result.message);
+      if (result.data) {
+        mergeUpdatedChunks(result.data.chunks);
+        addAudit("embedding generation", result.data.message, false);
+      }
+    });
+  };
+
+  const embedProject = () => {
+    startTransition(async () => {
+      const result = await generateEmbeddingsForProjectAction(project.id, documentChunks);
+      setStatusMessage(result.message);
+      if (result.data) {
+        mergeUpdatedChunks(result.data.chunks);
+        addAudit("project embedding generation", result.data.message, false);
+      }
+    });
+  };
+
+  const runRetrieval = (query: string, method: "vector" | "keyword" | "hybrid") => {
+    startTransition(async () => {
+      const result = await runRetrievalQueryAction(project.id, query, method, sourceDocuments, documentChunks);
+      setStatusMessage(result.message);
+      if (result.data) {
+        setRetrievalMatches(result.data.matches);
+        setContextPacket(result.data.contextPacket);
+        addAudit("retrieval run", `${method} retrieval returned ${result.data.matches.length} chunks for author review.`, false);
+      }
+    });
+  };
+
   return (
     <div>
       <Notice title={persistenceMode === "supabase" ? "Supabase persistence" : "Demo fallback mode"} tone={persistenceMode === "supabase" ? "safety" : "info"} className="mb-5">
@@ -150,8 +193,8 @@ export function WorkspaceClient({
       </div>
       <div className="mt-6">
         {activeTab === "Overview" ? <Overview project={project} profile={profile} checklistItems={checklistItems} issueCount={integrityIssues.length} /> : null}
-        {activeTab === "Source Library" ? <SourceLibrary projectId={project.id} sources={sourceDocuments} chunks={documentChunks} setSources={setSourceDocuments} setChunks={setDocumentChunks} onAudit={addAudit} onSave={saveSources} isSaving={isPending} startTransition={startTransition} setStatusMessage={setStatusMessage} persistenceMode={persistenceMode} /> : null}
-        {activeTab === "RAG Pipeline" ? <RagPipelinePanel status={ragPipelineStatus} sourceCount={sourceDocuments.length} persistenceMode={persistenceMode} /> : null}
+        {activeTab === "Source Library" ? <SourceLibrary projectId={project.id} sources={sourceDocuments} chunks={documentChunks} setSources={setSourceDocuments} setChunks={setDocumentChunks} onAudit={addAudit} onSave={saveSources} onEmbedSource={embedSource} isSaving={isPending} startTransition={startTransition} setStatusMessage={setStatusMessage} persistenceMode={persistenceMode} /> : null}
+        {activeTab === "RAG Pipeline" ? <RagPipelinePanel status={ragPipelineStatus} sourceCount={sourceDocuments.length} chunks={documentChunks} matches={retrievalMatches} contextPacket={contextPacket} onEmbedProject={embedProject} onRunRetrieval={runRetrieval} isPending={isPending} persistenceMode={persistenceMode} /> : null}
         {activeTab === "Journal Checklist" ? <JournalChecklist items={checklistItems} /> : null}
         {activeTab === "Evidence Matrix" ? <EvidenceMatrix items={evidenceItems} setItems={setEvidenceItems} onAudit={addAudit} onSave={saveEvidence} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
         {activeTab === "Manuscript Sections" ? <SectionEditor sections={sections} setSections={setSections} onAudit={addAudit} onSave={saveSections} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
@@ -225,6 +268,7 @@ function SourceLibrary({
   setChunks,
   onAudit,
   onSave,
+  onEmbedSource,
   isSaving,
   startTransition,
   setStatusMessage,
@@ -237,6 +281,7 @@ function SourceLibrary({
   setChunks: (chunks: DocumentChunk[]) => void;
   onAudit: (action: string, details: string) => void;
   onSave: () => void;
+  onEmbedSource: (sourceDocumentId: string) => void;
   isSaving: boolean;
   startTransition: React.TransitionStartFunction;
   setStatusMessage: (message: string | null) => void;
@@ -479,6 +524,10 @@ function SourceLibrary({
                   <div><strong className="text-ink">Embedding prep:</strong> {source.chunkCount > 0 ? "Ready for Phase 7" : "No chunks yet"}</div>
                 </div>
                 <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:justify-end">
+                  <Button type="button" variant="secondary" onClick={() => onEmbedSource(source.id)} disabled={isSaving || chunks.filter((chunk) => chunk.sourceDocumentId === source.id).length === 0}>
+                    <Network className="h-4 w-4" />
+                    Embed source chunks
+                  </Button>
                   <Button type="button" variant="secondary" onClick={() => setExpandedSourceId(expandedSourceId === source.id ? null : source.id)}>
                     <ChevronDown className={`h-4 w-4 transition ${expandedSourceId === source.id ? "rotate-180" : ""}`} />
                     {expandedSourceId === source.id ? "Hide chunks" : "View chunks"}
@@ -541,18 +590,40 @@ function formatFileSize(size: number) {
   return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function RagPipelinePanel({ status, sourceCount, persistenceMode }: { status: RagPipelineStatus; sourceCount: number; persistenceMode: PersistenceMode }) {
+function RagPipelinePanel({
+  status,
+  sourceCount,
+  chunks,
+  matches,
+  contextPacket,
+  onEmbedProject,
+  onRunRetrieval,
+  isPending,
+  persistenceMode
+}: {
+  status: RagPipelineStatus;
+  sourceCount: number;
+  chunks: DocumentChunk[];
+  matches: RetrievalMatch[];
+  contextPacket: SourceGroundedContextPacket | null;
+  onEmbedProject: () => void;
+  onRunRetrieval: (query: string, method: "vector" | "keyword" | "hybrid") => void;
+  isPending: boolean;
+  persistenceMode: PersistenceMode;
+}) {
+  const [query, setQuery] = useState("");
+  const [method, setMethod] = useState<"vector" | "keyword" | "hybrid">("hybrid");
   const rows = [
     ["Source ingestion", status.ingestionStatus, `${sourceCount} source records with upload/extraction status tracking.`],
     ["Chunking", status.chunkingStatus, `${status.chunkCount} document chunks prepared for Phase 7 embedding generation.`],
-    ["Embeddings", status.embeddingStatus, `${status.embeddedChunkCount} embedded, ${status.unembeddedChunkCount} not embedded, ${status.failedEmbeddingCount} failed.`],
+    ["Embeddings", status.embeddingStatus, `${status.embeddedChunkCount} embedded, ${status.unembeddedChunkCount} not started/pending/needs review, ${status.failedEmbeddingCount} failed.`],
     ["Retrieval", status.retrievalStatus, "Vector, keyword, and hybrid retrieval interfaces are present; generation is disabled."]
   ] as const;
 
   return (
     <div className="grid gap-5">
       <Notice title="LLM generation not enabled yet" tone="warning">
-        This panel tracks ingestion, chunking, embedding, and retrieval readiness only. CiteTrace does not generate manuscript claims, citations, or narrative text from RAG in Phase 6.
+        Retrieval results are not manuscript claims. CiteTrace does not generate manuscript text, citations, or narrative conclusions from RAG in Phase 7.
       </Notice>
 
       <div className="grid gap-4 md:grid-cols-4">
@@ -584,6 +655,62 @@ function RagPipelinePanel({ status, sourceCount, persistenceMode }: { status: Ra
 
       <Card>
         <CardHeader>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-xl font-semibold">Embedding generation</h2>
+              <p className="mt-1 text-sm text-slate-600">Generate vectors for stored chunks before vector retrieval. Demo mode uses deterministic mock embeddings.</p>
+            </div>
+            <Button type="button" onClick={onEmbedProject} disabled={isPending || chunks.length === 0} className="w-full sm:w-auto">
+              <Network className="h-4 w-4" />
+              {isPending ? "Working..." : "Embed all project chunks"}
+            </Button>
+          </div>
+        </CardHeader>
+        <CardBody>
+          <div className="grid gap-3 sm:grid-cols-5">
+            {(["Not started", "Pending", "Embedded", "Failed", "Needs Review"] as const).map((statusLabel) => (
+              <div key={statusLabel} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{statusLabel}</p>
+                <p className="mt-2 text-2xl font-semibold text-ink">{chunks.filter((chunk) => chunk.embeddingStatus === statusLabel).length}</p>
+              </div>
+            ))}
+          </div>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Retrieval query</h2>
+          <p className="mt-1 text-sm text-slate-600">Retrieve matching chunks for author review. Results are source excerpts only, not generated claims.</p>
+        </CardHeader>
+        <CardBody>
+          <div className="grid gap-4 lg:grid-cols-[1fr_220px_auto]">
+            <Field label="Research query">
+              <input className={inputClass} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Enter a source-grounded research question or topic." />
+            </Field>
+            <Field label="Retrieval method">
+              <select className={inputClass} value={method} onChange={(event) => setMethod(event.target.value as "vector" | "keyword" | "hybrid")}>
+                <option value="hybrid">hybrid</option>
+                <option value="vector">vector</option>
+                <option value="keyword">keyword</option>
+              </select>
+            </Field>
+            <div className="flex items-end">
+              <Button type="button" onClick={() => onRunRetrieval(query, method)} disabled={isPending || !query.trim()} className="w-full">
+                {isPending ? "Retrieving..." : "Run retrieval"}
+              </Button>
+            </div>
+          </div>
+          <Notice title="Author verification required" tone="safety" className="mt-4">
+            Every retrieved excerpt must be checked against the original source before it informs manuscript drafting or citation decisions.
+          </Notice>
+        </CardBody>
+      </Card>
+
+      <RetrievalResults matches={matches} contextPacket={contextPacket} />
+
+      <Card>
+        <CardHeader>
           <h2 className="text-xl font-semibold">Last RAG run</h2>
         </CardHeader>
         <CardBody>
@@ -596,6 +723,78 @@ function RagPipelinePanel({ status, sourceCount, persistenceMode }: { status: Ra
             </div>
           ) : (
             <EmptyState title="No RAG runs yet" description={persistenceMode === "supabase" ? "Ingestion and retrieval run records will appear here once configured." : "Demo mode has no persisted RAG run records."} />
+          )}
+        </CardBody>
+      </Card>
+    </div>
+  );
+}
+
+function RetrievalResults({ matches, contextPacket }: { matches: RetrievalMatch[]; contextPacket: SourceGroundedContextPacket | null }) {
+  return (
+    <div className="grid gap-5">
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Retrieval results</h2>
+          <p className="mt-1 text-sm text-slate-600">Matching chunks are evidence candidates for author review, not manuscript claims.</p>
+        </CardHeader>
+        <CardBody>
+          {matches.length === 0 ? (
+            <EmptyState title="No retrieval results yet" description="Run a query after adding chunks. Vector retrieval works best after embeddings are generated." />
+          ) : (
+            <div className="grid gap-4">
+              {matches.map((match) => (
+                <div key={match.chunk.id} className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                      <h3 className="font-semibold text-ink">{match.source.title || "Untitled source"}</h3>
+                      <p className="mt-1 text-sm text-slate-600">{match.source.authors || "Authors not provided"}{match.source.year ? `, ${match.source.year}` : ""}</p>
+                      <p className="mt-1 text-xs text-slate-500">{match.source.doi || match.source.url || "DOI/URL not provided"}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Badge tone="info">{match.matchType}</Badge>
+                      <Badge tone="neutral">score {match.score.toFixed(3)}</Badge>
+                      <Badge tone="warn">Author review required</Badge>
+                    </div>
+                  </div>
+                  <p className="mt-3 whitespace-pre-wrap rounded-md border border-slate-200 bg-white p-3 text-sm leading-6 text-slate-700">{match.evidenceExcerpt}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Source-grounded context packet</h2>
+          <p className="mt-1 text-sm text-slate-600">Inspectable retrieval payload for future RAG steps. LLM drafting is not enabled yet.</p>
+        </CardHeader>
+        <CardBody>
+          {contextPacket ? (
+            <div className="grid gap-4">
+              <Notice title="Retrieval results are not manuscript claims" tone="warning">
+                Context packets package excerpts for review. They do not create conclusions, citations, or manuscript language.
+              </Notice>
+              <div className="rounded-lg border border-slate-200 bg-slate-950 p-4 text-xs leading-6 text-slate-100">
+                <pre className="max-h-80 overflow-auto whitespace-pre-wrap">{JSON.stringify({
+                  query: contextPacket.query,
+                  warnings: contextPacket.warnings,
+                  matchCount: contextPacket.matches.length,
+                  matches: contextPacket.matches.map((match) => ({
+                    sourceTitle: match.source.title,
+                    authors: match.source.authors,
+                    year: match.source.year,
+                    doiOrUrl: match.source.doi || match.source.url,
+                    retrievalMethod: match.matchType,
+                    score: Number(match.score.toFixed(4)),
+                    excerpt: match.evidenceExcerpt
+                  }))
+                }, null, 2)}</pre>
+              </div>
+            </div>
+          ) : (
+            <EmptyState title="No context packet yet" description="Run retrieval to inspect the source-grounded context packet." />
           )}
         </CardBody>
       </Card>
@@ -630,7 +829,7 @@ function deriveRagPipelineStatus(base: RagPipelineStatus, sources: SourceDocumen
     failedEmbeddingCount,
     ingestionStatus: anyFailedSource ? "Failed" : anyExtractedSource ? "Completed" : sources.length > 0 ? "Queued" : base.ingestionStatus,
     chunkingStatus: anyChunkedSource ? "Completed" : anyFailedSource ? "Failed" : sources.length > 0 ? "Queued" : base.chunkingStatus,
-    embeddingStatus: embeddedChunkCount > 0 ? "Completed" : chunks.length > 0 ? "Queued" : base.embeddingStatus
+    embeddingStatus: embeddedChunkCount > 0 ? "Completed" : failedEmbeddingCount > 0 ? "Failed" : chunks.length > 0 ? "Queued" : base.embeddingStatus
   };
 }
 

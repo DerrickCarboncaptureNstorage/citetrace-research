@@ -1,12 +1,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { AuditLogEvent, DocumentChunk, EvidenceItem, ManuscriptProject, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
+import type { AuditLogEvent, DocumentChunk, EvidenceItem, ManuscriptProject, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { journalProfiles } from "@/modules/journals/profiles";
 import type { NewProjectInput } from "@/modules/projects/schemas";
 import { initialManuscriptSections } from "@/modules/projects/mock-data";
 import { MvpChunkingService, MvpMetadataExtractionService, MvpTextExtractionService, inferSourceType } from "@/modules/rag/ingestion";
+import { MockEmbeddingProvider, getDefaultEmbeddingProvider } from "@/modules/rag/embeddings";
+import { SupabaseRetrievalService, buildContextPacket, deterministicVectorSearch, keywordFallbackSearch } from "@/modules/rag/retrieval";
 import { mapDocumentChunk, mapProject, mapSourceDocument } from "./mappers";
 
 type PersistenceActionResult<T = unknown> = {
@@ -19,6 +21,18 @@ type PersistenceActionResult<T = unknown> = {
 type IngestedSourcePayload = {
   source: SourceDocument;
   chunks: DocumentChunk[];
+};
+
+type EmbeddingBatchPayload = {
+  chunks: DocumentChunk[];
+  embeddedCount: number;
+  failedCount: number;
+  message: string;
+};
+
+type RetrievalActionPayload = {
+  matches: RetrievalMatch[];
+  contextPacket: SourceGroundedContextPacket;
 };
 
 async function requireSupabaseUser() {
@@ -377,7 +391,7 @@ export async function ingestSourceFileAction(projectId: string, formData: FormDa
         page_number: chunk.pageNumber ?? null,
         section_heading: chunk.sectionHeading ?? null,
         token_count: chunk.tokenCount ?? null,
-        embedding_status: "Not embedded",
+        embedding_status: "Not started",
         metadata: chunk.metadata
       })))
       .select("*");
@@ -413,6 +427,72 @@ export async function ingestSourceFileAction(projectId: string, formData: FormDa
   };
 }
 
+export async function generateEmbeddingsForSourceAction(projectId: string, sourceDocumentId: string, fallbackChunks: DocumentChunk[]): Promise<PersistenceActionResult<EmbeddingBatchPayload>> {
+  return generateChunkEmbeddings(projectId, fallbackChunks.filter((chunk) => chunk.sourceDocumentId === sourceDocumentId), sourceDocumentId);
+}
+
+export async function generateEmbeddingsForProjectAction(projectId: string, fallbackChunks: DocumentChunk[]): Promise<PersistenceActionResult<EmbeddingBatchPayload>> {
+  return generateChunkEmbeddings(projectId, fallbackChunks);
+}
+
+export async function runRetrievalQueryAction(
+  projectId: string,
+  query: string,
+  method: "vector" | "keyword" | "hybrid",
+  fallbackSources: SourceDocument[],
+  fallbackChunks: DocumentChunk[]
+): Promise<PersistenceActionResult<RetrievalActionPayload>> {
+  const normalizedQuery = query.trim();
+  if (!normalizedQuery) {
+    return {
+      ok: false,
+      mode: "mock",
+      message: "Enter a research query before running retrieval.",
+      data: { matches: [], contextPacket: buildContextPacket("", []) }
+    };
+  }
+
+  const { supabase, userId, message } = await requireSupabaseUser();
+  if (!supabase || !userId) {
+    const matches = await runDemoRetrieval(normalizedQuery, method, fallbackSources, fallbackChunks);
+    return {
+      ok: true,
+      mode: "mock",
+      data: { matches, contextPacket: buildContextPacket(normalizedQuery, matches) },
+      message: `Demo retrieval returned ${matches.length} source-grounded chunks. ${message}`
+    };
+  }
+
+  const service = new SupabaseRetrievalService(getDefaultEmbeddingProvider());
+  const result = method === "vector"
+    ? await service.vectorSearch({ projectId, query: normalizedQuery, limit: 8 })
+    : method === "keyword"
+      ? await service.keywordSearch({ projectId, query: normalizedQuery, limit: 8 })
+      : await service.hybridSearch({ projectId, query: normalizedQuery, limit: 8 });
+
+  const matches = result.data ?? [];
+  const contextPacket = buildContextPacket(normalizedQuery, matches);
+
+  await supabase.from("rag_runs").insert({
+    user_id: userId,
+    project_id: projectId,
+    run_type: "retrieval",
+    status: result.status === "completed" ? "Completed" : result.status === "failed" ? "Failed" : "Not configured",
+    input: { query: normalizedQuery, method },
+    output: { match_count: matches.length, context_packet_warning_count: contextPacket.warnings.length },
+    message: result.message
+  });
+  await appendAuditLog(projectId, "retrieval run", `${method} retrieval returned ${matches.length} chunks for author review.`, userId);
+  revalidatePath(`/projects/${projectId}`);
+
+  return {
+    ok: result.status === "completed",
+    mode: "supabase",
+    data: { matches, contextPacket },
+    message: result.status === "completed" ? `Retrieval returned ${matches.length} chunks.` : result.message
+  };
+}
+
 export async function appendAuditLogAction(projectId: string, event: Pick<AuditLogEvent, "action" | "details" | "actor">): Promise<PersistenceActionResult> {
   const { supabase, userId, message } = await requireSupabaseUser();
   if (!supabase || !userId) {
@@ -426,6 +506,138 @@ export async function appendAuditLogAction(projectId: string, event: Pick<AuditL
 
   revalidatePath(`/projects/${projectId}`);
   return { ok: true, mode: "supabase", message: "Audit event saved to Supabase." };
+}
+
+async function generateChunkEmbeddings(projectId: string, fallbackChunks: DocumentChunk[], sourceDocumentId?: string): Promise<PersistenceActionResult<EmbeddingBatchPayload>> {
+  const { supabase, userId, message } = await requireSupabaseUser();
+  if (!supabase || !userId) {
+    const provider = new MockEmbeddingProvider();
+    const updatedChunks = await Promise.all(fallbackChunks.map(async (chunk) => {
+      const embedding = await provider.embed({ text: chunk.content });
+      return {
+        ...chunk,
+        embeddingStatus: embedding.embedding ? "Embedded" as const : "Failed" as const,
+        embeddingModel: embedding.model,
+        embeddingDimensions: embedding.dimensions
+      };
+    }));
+    const embeddedCount = updatedChunks.filter((chunk) => chunk.embeddingStatus === "Embedded").length;
+    const failedCount = updatedChunks.filter((chunk) => chunk.embeddingStatus === "Failed").length;
+    return {
+      ok: embeddedCount > 0,
+      mode: "mock",
+      data: { chunks: updatedChunks, embeddedCount, failedCount, message: "Deterministic demo embeddings created locally." },
+      message: `Demo mode: ${embeddedCount} chunks embedded locally with deterministic mock vectors. ${message}`
+    };
+  }
+
+  let query = supabase
+    .from("document_chunks")
+    .select("*")
+    .eq("project_id", projectId)
+    .eq("user_id", userId);
+  if (sourceDocumentId) {
+    query = query.eq("source_document_id", sourceDocumentId);
+  }
+
+  const { data, error } = await query.order("chunk_index", { ascending: true });
+  if (error || !data) {
+    return { ok: false, mode: "supabase", message: `Chunk load failed before embedding: ${error?.message ?? "No rows returned"}` };
+  }
+
+  const chunks = data.map(mapDocumentChunk).filter((chunk) => chunk.embeddingStatus !== "Embedded");
+  if (chunks.length === 0) {
+    return {
+      ok: true,
+      mode: "supabase",
+      data: { chunks: data.map(mapDocumentChunk), embeddedCount: 0, failedCount: 0, message: "All selected chunks were already embedded." },
+      message: "All selected chunks were already embedded."
+    };
+  }
+
+  const retrieval = new SupabaseRetrievalService(getDefaultEmbeddingProvider());
+  const updatedChunks: DocumentChunk[] = [];
+  let failedCount = 0;
+
+  for (const chunk of chunks) {
+    const result = await retrieval.createAndStoreChunkEmbedding(chunk);
+    if (result.data) {
+      updatedChunks.push(result.data);
+    } else {
+      failedCount += 1;
+      updatedChunks.push({ ...chunk, embeddingStatus: "Failed" });
+    }
+  }
+
+  const embeddedCount = updatedChunks.filter((chunk) => chunk.embeddingStatus === "Embedded").length;
+  await supabase.from("rag_runs").insert({
+    user_id: userId,
+    project_id: projectId,
+    source_document_id: sourceDocumentId ?? null,
+    run_type: "embedding",
+    status: failedCount > 0 && embeddedCount === 0 ? "Failed" : "Completed",
+    input: { source_document_id: sourceDocumentId ?? null, selected_chunk_count: chunks.length },
+    output: { embedded_count: embeddedCount, failed_count: failedCount },
+    message: `${embeddedCount} chunks embedded; ${failedCount} failed.`
+  });
+  await appendAuditLog(projectId, "embedding generation", `${embeddedCount} chunks embedded; ${failedCount} failed.`, userId);
+  revalidatePath(`/projects/${projectId}`);
+
+  return {
+    ok: embeddedCount > 0 || failedCount === 0,
+    mode: "supabase",
+    data: { chunks: updatedChunks, embeddedCount, failedCount, message: `${embeddedCount} chunks embedded; ${failedCount} failed.` },
+    message: `${embeddedCount} chunks embedded; ${failedCount} failed.`
+  };
+}
+
+async function runDemoRetrieval(query: string, method: "vector" | "keyword" | "hybrid", sources: SourceDocument[], chunks: DocumentChunk[]) {
+  const provider = new MockEmbeddingProvider();
+  const matches = chunks.map((chunk): RetrievalMatch => {
+    const source = sources.find((item) => item.id === chunk.sourceDocumentId);
+    return {
+      chunk,
+      source: {
+        id: source?.id ?? chunk.sourceDocumentId,
+        title: source?.title ?? "Unregistered source",
+        authors: source?.authors ?? "",
+        year: source?.year ?? "",
+        doi: source?.doi ?? "",
+        url: source?.url ?? "",
+        venue: source?.venue ?? "",
+        sourceType: source?.sourceType ?? "Manual",
+        verificationStatus: source?.verificationStatus ?? "Needs Review",
+        authorVerified: source?.authorVerified ?? false
+      },
+      score: 0,
+      matchType: method === "keyword" ? "keyword" : "vector",
+      evidenceExcerpt: chunk.content.slice(0, 600)
+    };
+  });
+
+  if (method === "keyword") {
+    return keywordFallbackSearch(query, matches, 8);
+  }
+
+  const queryEmbedding = (await provider.embed({ text: query })).embedding ?? [];
+  const indexedMatches = await Promise.all(matches.map(async (match) => ({
+    ...match,
+    embedding: (await provider.embed({ text: match.chunk.content })).embedding ?? []
+  })));
+  const vectorMatches = deterministicVectorSearch(queryEmbedding, indexedMatches, 8);
+
+  if (method === "vector") {
+    return vectorMatches;
+  }
+
+  const keywordMatches = keywordFallbackSearch(query, matches, 8);
+  const merged = new Map<string, RetrievalMatch>();
+  vectorMatches.forEach((match) => merged.set(match.chunk.id, { ...match, score: match.score * 0.65, matchType: "hybrid" }));
+  keywordMatches.forEach((match) => {
+    const existing = merged.get(match.chunk.id);
+    merged.set(match.chunk.id, { ...match, score: (existing?.score ?? 0) + match.score * 0.35, matchType: "hybrid" });
+  });
+  return Array.from(merged.values()).sort((left, right) => right.score - left.score).slice(0, 8);
 }
 
 function parseBoundedInteger(value: string, fallback: number, min: number, max: number) {

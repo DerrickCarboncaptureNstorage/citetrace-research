@@ -8,7 +8,7 @@ export type SourceType = "PDF" | "Dataset" | "Notes" | "Web" | "DOI" | "Manual";
 export type SourceVerificationStatus = "Unverified" | "Needs Review" | "Verified" | "Rejected";
 export type SourceIngestionStatus = "Registered" | "Uploaded" | "Extracted" | "Chunked" | "Failed" | "Needs Review";
 export type RagRunStatus = "Not configured" | "Queued" | "Running" | "Completed" | "Failed";
-export type EmbeddingStatus = "Not embedded" | "Embedded" | "Failed";
+export type EmbeddingStatus = "Not started" | "Pending" | "Embedded" | "Failed" | "Needs Review";
 
 export type JournalProfile = {
   id: string;
@@ -150,7 +150,7 @@ export type RagRun = {
   id: string;
   projectId: string;
   userId?: string;
-  runType: "ingestion" | "retrieval" | "context_packet";
+  runType: "ingestion" | "embedding" | "retrieval" | "context_packet";
   status: RagRunStatus;
   input: Record<string, unknown>;
   output: Record<string, unknown>;

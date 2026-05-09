@@ -35,7 +35,7 @@ describe("ingestion foundation", () => {
     expect(chunks.length).toBeGreaterThan(1);
     expect(chunks[0].sourceDocumentId).toBe("source-1");
     expect(chunks.some((chunk) => chunk.sectionHeading === "Methods")).toBe(true);
-    expect(chunks.every((chunk) => chunk.embeddingStatus === "Not embedded")).toBe(true);
+    expect(chunks.every((chunk) => chunk.embeddingStatus === "Not started")).toBe(true);
   });
 
   it("extracts CSV rows as text without inferring conclusions", async () => {
