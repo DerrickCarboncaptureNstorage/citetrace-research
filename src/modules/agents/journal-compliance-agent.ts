@@ -1,8 +1,10 @@
-import type { AgentResult, AiUseDisclosureRecord, ComplianceStatus, IssueSeverity, JournalComplianceIssue, JournalComplianceReview, JournalProfile, ManuscriptSection } from "@/modules/core/types";
+import type { AgentResult, AiUseDisclosureRecord, ComplianceStatus, IssueSeverity, JournalComplianceIssue, JournalComplianceReview, JournalMetadataRecord, JournalProfile, JournalVerificationStatus, ManuscriptSection } from "@/modules/core/types";
+import { journalRecordToProfile } from "@/modules/journals/database";
 
 export type JournalComplianceAgentInput = {
   projectId: string;
   profile: JournalProfile;
+  journalRecord?: JournalMetadataRecord;
   sections: ManuscriptSection[];
   aiDisclosure?: AiUseDisclosureRecord;
 };
@@ -16,27 +18,33 @@ type Rule = {
   recommendedAction: string;
   sectionNames?: string[];
   notApplicableExplanation?: string;
+  sourceUrl?: string;
+  lastCheckedDate?: string;
+  verificationStatus?: JournalVerificationStatus;
 };
 
 export function runJournalComplianceAgent(input: JournalComplianceAgentInput): AgentResult<JournalComplianceReview> {
   const now = new Date().toISOString();
   const reviewId = crypto.randomUUID();
-  const issues = buildComplianceRules(input.profile).map((rule) => evaluateRule(rule, input, reviewId, now));
+  const effectiveProfile = input.journalRecord ? journalRecordToProfile(input.journalRecord) : input.profile;
+  const effectiveInput = { ...input, profile: effectiveProfile };
+  const issues = buildComplianceRules(effectiveProfile, input.journalRecord).map((rule) => evaluateRule(rule, effectiveInput, reviewId, now));
   const actionableIssues = issues.filter((issue) => issue.status === "Missing" || issue.status === "Needs Review");
   const missingHigh = actionableIssues.some((issue) => issue.status === "Missing" && issue.severity === "High");
   const status: ComplianceStatus = missingHigh ? "Missing" : actionableIssues.length > 0 ? "Needs Review" : "Complete";
+  const profileName = input.journalRecord?.name ?? effectiveProfile.name;
 
   return {
     agentName: "JournalComplianceAgent",
     status: "completed",
-    message: `Journal compliance review completed against ${input.profile.name}. ${actionableIssues.length} items require author review.`,
+    message: `Journal compliance review completed against ${profileName}. ${actionableIssues.length} items require author review.`,
     data: {
       id: reviewId,
       projectId: input.projectId,
-      journalProfileId: input.profile.id,
-      journalProfileName: input.profile.name,
+      journalProfileId: effectiveProfile.id,
+      journalProfileName: profileName,
       status,
-      summary: summarizeCompliance(status, actionableIssues.length, input.profile.name),
+      summary: summarizeCompliance(status, actionableIssues.length, profileName, Boolean(input.journalRecord)),
       issueCount: actionableIssues.length,
       createdAt: now,
       updatedAt: now,
@@ -49,50 +57,67 @@ export function evaluateJournalCompliance(input: JournalComplianceAgentInput) {
   return runJournalComplianceAgent(input).data;
 }
 
-function buildComplianceRules(profile: JournalProfile): Rule[] {
+function buildComplianceRules(profile: JournalProfile, journalRecord?: JournalMetadataRecord): Rule[] {
+  const metadata = (key: string) => journalRecord?.requirements.find((requirement) => requirement.requirementKey === key);
+  const sourced = (key: string): Pick<Rule, "sourceUrl" | "lastCheckedDate" | "verificationStatus"> => {
+    const requirement = metadata(key);
+    return {
+      sourceUrl: requirement?.sourceUrl ?? journalRecord?.authorGuidelinesUrl,
+      lastCheckedDate: requirement?.lastCheckedDate ?? journalRecord?.lastVerifiedDate,
+      verificationStatus: requirement?.verificationStatus ?? journalRecord?.verificationStatus
+    };
+  };
+  const sourceSuffix = journalRecord
+    ? " Source URL, last checked date, and verification status are shown for author confirmation before submission."
+    : "";
+
   return [
     ...profile.recommendedStructure.map((sectionName): Rule => ({
       key: `section-${slug(sectionName)}`,
       name: `Required section: ${sectionName}`,
       required: true,
       severity: sectionName === "Title" || sectionName === "Abstract" || sectionName === "References" ? "High" : "Medium",
-      explanation: `${profile.name} starter profile recommends a ${sectionName} section.`,
+      explanation: `${profile.name} recommends a ${sectionName} section.${sourceSuffix}`,
       recommendedAction: `Add or verify the ${sectionName} section using the current journal instructions.`,
-      sectionNames: sectionAliases(sectionName)
+      sectionNames: sectionAliases(sectionName),
+      ...sourced("abstract")
     })),
     {
       key: "abstract-structure",
       name: "Abstract presence and structure",
       required: true,
       severity: "High",
-      explanation: profile.abstractRequirements,
+      explanation: `${profile.abstractRequirements}${sourceSuffix}`,
       recommendedAction: "Draft the abstract and verify word count, headings, and abbreviation rules against the current journal guide.",
-      sectionNames: ["Abstract"]
+      sectionNames: ["Abstract"],
+      ...sourced("abstract")
     },
     {
       key: "highlights",
       name: "Highlights requirement",
       required: profile.highlightsRequired,
       severity: profile.highlightsRequired ? "Medium" : "Low",
-      explanation: profile.highlightsRequired ? "This starter profile requires highlights." : "Highlights are not required by this starter profile.",
+      explanation: metadata("highlights")?.details ?? (profile.highlightsRequired ? "This profile requires highlights." : "Highlights are not required by this profile."),
       recommendedAction: profile.highlightsRequired ? "Add author-approved highlights based only on verified evidence." : "Confirm the current journal guide before submission.",
       sectionNames: ["Highlights"],
-      notApplicableExplanation: "Highlights are not required by this starter profile."
+      notApplicableExplanation: "Highlights are not required by this profile.",
+      ...sourced("highlights")
     },
     {
       key: "graphical-abstract",
       name: "Graphical abstract requirement",
       required: profile.graphicalAbstractRequired,
       severity: profile.graphicalAbstractRequired ? "Medium" : "Low",
-      explanation: profile.graphicalAbstractRequired ? "This starter profile requires a graphical abstract." : "Graphical abstract is optional or not required in this starter profile.",
+      explanation: metadata("graphical-abstract")?.details ?? (profile.graphicalAbstractRequired ? "This profile requires a graphical abstract." : "Graphical abstract is optional or not required in this profile."),
       recommendedAction: "Confirm journal-specific graphical abstract and artwork requirements.",
       sectionNames: ["Graphical abstract"],
-      notApplicableExplanation: "Graphical abstract is not required by this starter profile."
+      notApplicableExplanation: "Graphical abstract is not required by this profile.",
+      ...sourced("graphical-abstract")
     },
-    statementRule("competing-interests", "Declaration of competing interests", profile.competingInterestsRequired, "Declaration of competing interests", "Add a complete declaration or a no-conflicts statement if accurate."),
-    statementRule("funding", "Funding statement", profile.fundingStatementRequired, "Funding statement", "Add funder names, grant numbers, and author verification."),
-    statementRule("data-availability", "Data availability statement", profile.dataAvailabilityRequired, "Data availability statement", "State where data can be accessed or why it cannot be shared."),
-    statementRule("ai-use-disclosure", "AI-use disclosure statement", profile.aiUseDisclosureRequired, "AI-use disclosure", "Describe AI assistance honestly and verify the current journal AI-use disclosure policy."),
+    statementRule("competing-interests", "Declaration of competing interests", profile.competingInterestsRequired, "Declaration of competing interests", "Add a complete declaration or a no-conflicts statement if accurate.", sourced("competing-interests"), metadata("competing-interests")?.details),
+    statementRule("funding", "Funding statement", profile.fundingStatementRequired, "Funding statement", "Add funder names, grant numbers, and author verification.", sourced("funding"), metadata("funding")?.details),
+    statementRule("data-availability", "Data availability statement", profile.dataAvailabilityRequired, "Data availability statement", "State where data can be accessed or why it cannot be shared.", sourced("data-availability"), metadata("data-availability")?.details),
+    statementRule("ai-use-disclosure", "AI-use disclosure statement", profile.aiUseDisclosureRequired, "AI-use disclosure", "Describe AI assistance honestly and verify the current journal AI-use disclosure policy.", sourced("ai-use-disclosure"), journalRecord?.aiPolicy.policySummary ?? metadata("ai-use-disclosure")?.details),
     {
       key: "references",
       name: "References section",
@@ -100,7 +125,8 @@ function buildComplianceRules(profile: JournalProfile): Rule[] {
       severity: "High",
       explanation: profile.referenceStyleNotes,
       recommendedAction: "Add references and verify every source against the original work.",
-      sectionNames: ["References"]
+      sectionNames: ["References"],
+      ...sourced("references")
     },
     {
       key: "figure-table-captions",
@@ -109,17 +135,19 @@ function buildComplianceRules(profile: JournalProfile): Rule[] {
       severity: "Low",
       explanation: profile.figureTableRules,
       recommendedAction: "Review all figure and table captions, permissions, source notes, and in-text callouts.",
-      sectionNames: ["Figure captions", "Table captions"]
+      sectionNames: ["Figure captions", "Table captions"],
+      ...sourced("figure-table-captions")
     },
     {
       key: "ethics",
       name: "Ethics statement requirement",
       required: profile.ethicsStatementRequired,
       severity: profile.ethicsStatementRequired ? "High" : "Low",
-      explanation: profile.ethicsStatementRequired ? "This starter profile requires an ethics statement." : "Ethics statement is not required by this starter profile unless the study context requires it.",
+      explanation: metadata("ethics")?.details ?? (profile.ethicsStatementRequired ? "This profile requires an ethics statement." : "Ethics statement is not required by this profile unless the study context requires it."),
       recommendedAction: "Add the applicable approval, exemption, or not-applicable statement when required.",
       sectionNames: ["Ethics statement", "Declarations"],
-      notApplicableExplanation: "Ethics statement is not required by this starter profile."
+      notApplicableExplanation: "Ethics statement is not required by this profile.",
+      ...sourced("ethics")
     },
     {
       key: "supplementary-material",
@@ -128,21 +156,23 @@ function buildComplianceRules(profile: JournalProfile): Rule[] {
       severity: "Low",
       explanation: profile.supplementaryMaterialNotes,
       recommendedAction: "Confirm whether supplementary files are present, needed, and cited consistently.",
-      sectionNames: ["Supplementary material", "Supplementary information"]
+      sectionNames: ["Supplementary material", "Supplementary information"],
+      ...sourced("supplementary-material")
     }
   ];
 }
 
-function statementRule(key: string, name: string, required: boolean, sectionName: string, recommendedAction: string): Rule {
+function statementRule(key: string, name: string, required: boolean, sectionName: string, recommendedAction: string, source: Pick<Rule, "sourceUrl" | "lastCheckedDate" | "verificationStatus"> = {}, details?: string): Rule {
   return {
     key,
     name,
     required,
     severity: required ? "High" : "Low",
-    explanation: `${name} requirement comes from the selected starter journal profile.`,
+    explanation: details ?? `${name} requirement comes from the selected journal profile.`,
     recommendedAction,
     sectionNames: [sectionName, "Declarations"],
-    notApplicableExplanation: `${name} is not required by this starter profile.`
+    notApplicableExplanation: `${name} is not required by this profile.`,
+    ...source
   };
 }
 
@@ -166,6 +196,9 @@ function evaluateRule(rule: Rule, input: JournalComplianceAgentInput, reviewId: 
     explanation,
     recommendedAction: status === "Not Applicable" ? "No action required from this starter profile. Confirm the current journal guide before submission." : rule.recommendedAction,
     profileSource: input.profile.name,
+    sourceUrl: rule.sourceUrl,
+    lastCheckedDate: rule.lastCheckedDate,
+    verificationStatus: rule.verificationStatus,
     resolved: status === "Not Applicable",
     createdAt: now,
     updatedAt: now
@@ -197,6 +230,9 @@ function evaluateAiDisclosureRule(rule: Rule, input: JournalComplianceAgentInput
       ? "Confirm the target journal's current AI-use disclosure instructions before submission."
       : rule.recommendedAction,
     profileSource: input.profile.name,
+    sourceUrl: rule.sourceUrl,
+    lastCheckedDate: rule.lastCheckedDate,
+    verificationStatus: rule.verificationStatus,
     resolved: status === "Complete" || status === "Not Applicable",
     createdAt: now,
     updatedAt: now
@@ -222,12 +258,15 @@ function sectionAliases(sectionName: string) {
   return aliases[sectionName] ?? [sectionName];
 }
 
-function summarizeCompliance(status: ComplianceStatus, issueCount: number, profileName: string) {
+function summarizeCompliance(status: ComplianceStatus, issueCount: number, profileName: string, usedJournalRecord: boolean) {
+  const sourceNote = usedJournalRecord
+    ? " Journal database records still require author confirmation against current publisher and journal pages."
+    : "";
   if (status === "Complete") {
-    return `No missing deterministic compliance items found for ${profileName}. Author verification is still required.`;
+    return `No missing deterministic compliance items found for ${profileName}. Author verification is still required.${sourceNote}`;
   }
 
-  return `${issueCount} deterministic compliance items require attention for ${profileName}.`;
+  return `${issueCount} deterministic compliance items require attention for ${profileName}.${sourceNote}`;
 }
 
 function slug(value: string) {

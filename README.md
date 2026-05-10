@@ -109,6 +109,8 @@ supabase/migrations/0015_data_validation_reviews.sql
 supabase/migrations/0016_contradiction_reviews.sql
 supabase/migrations/0017_rejection_risk_maps.sql
 supabase/migrations/0018_draft_agent_outputs.sql
+supabase/migrations/0019_manuscript_intake.sql
+supabase/migrations/0020_journal_database.sql
 ```
 
 The schema is RLS-ready. User-owned tables include `user_id` fields and policies that scope access to `auth.uid()`.
@@ -457,6 +459,8 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Batch embedding and retrieval query workflow with visible source-grounded context packets
 - Evidence Agent review workflow that converts retrieved excerpts into draft, unverified evidence proposals
 - Drafting Agent workflow that checks evidence readiness and only produces provider-backed, author-review draft text from approved evidence
+- Manuscript Intake workflow that uploads or pastes existing manuscript text, deterministically detects sections, stores raw reference blocks for future DOI lookup, and saves accepted sections as Needs Review
+- Journal Finder with publisher-level starter metadata, source URLs, verification status, Crossref/OpenAlex/DOAJ lookup interfaces, and author-confirmation-required journal compliance mapping
 - Journal Compliance Agent workflow with deterministic profile-based findings and Supabase persistence
 - AI-Use Disclosure Engine with structured questionnaire, draft statement generation, approval status, compliance linkage, and Supabase persistence
 - Integrity Agent review with deterministic score, categorized findings, filters, and Supabase persistence
@@ -507,7 +511,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Supabase Auth and protected user workspaces
 - PDF ingestion
 - DOI lookup
-- Crossref, OpenAlex, and Semantic Scholar integration
+- Crossref, OpenAlex, DOAJ, and Semantic Scholar integration
 - Embeddings
 - RAG pipeline
 - Source passage extraction

@@ -21,6 +21,7 @@ import {
   Network,
   Plus,
   Printer,
+  Search,
   ShieldCheck,
   Sparkles,
   TableProperties,
@@ -33,7 +34,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { MetricCard, ScoreCard } from "@/components/ui/enterprise";
 import { Notice } from "@/components/ui/notice";
 import { cn, formatDate } from "@/lib/utils";
-import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ClaimRiskLevel, ClaimRiskScore, ComplianceStatus, ContradictionReviewResult, ContradictionStatus, DataValidationResult, DataValidationStatus, DocumentChunk, DraftAgentOutput, DraftReadinessStatus, DraftSection, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityCategory, IntegrityReviewResult, IssueSeverity, JournalComplianceReview, ManuscriptProject, RagPipelineStatus, RejectionRiskCategory, RejectionRiskMapResult, RejectionRiskStatus, ReproducibilityCategory, ReproducibilityReviewResult, ResearchIntegrityExportPack, ReviewerRiskCategory, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
+import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ClaimRiskLevel, ClaimRiskScore, ComplianceStatus, ContradictionReviewResult, ContradictionStatus, DataValidationResult, DataValidationStatus, DetectedManuscriptSection, DocumentChunk, DraftAgentOutput, DraftReadinessStatus, DraftSection, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityCategory, IntegrityReviewResult, IssueSeverity, JournalComplianceReview, JournalMetadataRecord, ManuscriptIntakeResult, ManuscriptProject, RagPipelineStatus, RejectionRiskCategory, RejectionRiskMapResult, RejectionRiskStatus, ReproducibilityCategory, ReproducibilityReviewResult, ResearchIntegrityExportPack, ReviewerRiskCategory, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 import { runEvidenceAgent, proposalToEvidenceItem, validateEvidenceProposal } from "@/modules/agents/evidence-agent";
 import { runIntegrityAgentReview } from "@/modules/integrity/integrity-checker";
 import { defaultAiDisclosureAnswers, deriveAiDisclosureStatus, generateAiUseDisclosureStatement, getAiUseLabels } from "@/modules/disclosure/ai-disclosure";
@@ -43,14 +44,15 @@ import { draftSections, evaluateDraftReadiness } from "@/modules/drafting/drafti
 import { getResearchFieldProfile } from "@/modules/fields/profiles";
 import { buildJournalChecklist } from "@/modules/journals/checklist";
 import { journalProfiles } from "@/modules/journals/profiles";
+import { getJournalRecord, journalDatabaseRecords, journalRecordToProfile, publisherRecords, searchJournalRecords } from "@/modules/journals/database";
 import type { JournalProfile } from "@/modules/core/types";
-import { appendAuditLogAction, generateEmbeddingsForProjectAction, generateEmbeddingsForSourceAction, generateEvidencePassportAction, ingestSourceFileAction, runClaimRiskScoringAction, runContradictionReviewAction, runDataValidationAction, runDraftingAgentAction, runIntegrityReviewAction, runJournalComplianceReviewAction, runRejectionRiskMapAction, runReproducibilityReviewAction, runRetrievalQueryAction, runReviewerRiskSimulationAction, saveAiDisclosureAction, saveDraftAgentOutputAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction, updateComplianceIssueStatusAction } from "@/modules/persistence/actions";
+import { appendAuditLogAction, extractManuscriptIntakeAction, generateEmbeddingsForProjectAction, generateEmbeddingsForSourceAction, generateEvidencePassportAction, ingestSourceFileAction, runClaimRiskScoringAction, runContradictionReviewAction, runDataValidationAction, runDraftingAgentAction, runIntegrityReviewAction, runJournalComplianceReviewAction, runRejectionRiskMapAction, runReproducibilityReviewAction, runRetrievalQueryAction, runReviewerRiskSimulationAction, saveAiDisclosureAction, saveDraftAgentOutputAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveProjectJournalSelectionAction, saveSourceDocumentsAction, updateComplianceIssueStatusAction } from "@/modules/persistence/actions";
 
 const workspaceNavGroups = [
-  { label: "Project", tabs: ["Overview", "Manuscript Sections", "Drafting Agent", "Audit Log"] },
+  { label: "Project", tabs: ["Overview", "Manuscript Intake", "Manuscript Sections", "Drafting Agent", "Audit Log"] },
   { label: "Sources & Retrieval", tabs: ["Source Library", "RAG Pipeline", "Evidence Agent"] },
   { label: "Evidence & Claims", tabs: ["Evidence Matrix", "Data Validator", "Contradictions"] },
-  { label: "Compliance & Review", tabs: ["AI Disclosure", "Journal Compliance", "Journal Checklist", "Reproducibility", "Integrity Review", "Reviewer Risk", "Rejection Risk"] },
+  { label: "Compliance & Review", tabs: ["AI Disclosure", "Journal Finder", "Journal Compliance", "Journal Checklist", "Reproducibility", "Integrity Review", "Reviewer Risk", "Rejection Risk"] },
   { label: "Export & Assurance", tabs: ["Evidence Passport", "Export Pack"] }
 ] as const;
 type Tab = (typeof workspaceNavGroups)[number]["tabs"][number];
@@ -61,7 +63,9 @@ const tabIcons: Record<Tab, React.ComponentType<{ className?: string }>> = {
   "RAG Pipeline": Network,
   "Evidence Agent": Bot,
   "Drafting Agent": Bot,
+  "Manuscript Intake": FileUp,
   "AI Disclosure": Sparkles,
+  "Journal Finder": Search,
   "Journal Compliance": ClipboardCheck,
   "Journal Checklist": ListChecks,
   "Evidence Matrix": TableProperties,
@@ -83,7 +87,9 @@ const tabDescriptions: Record<Tab, string> = {
   "RAG Pipeline": "Chunk, embedding, retrieval, and context packet foundation.",
   "Evidence Agent": "Draft evidence proposals from retrieved context for author review.",
   "Drafting Agent": "Evidence-grounded draft readiness and author-reviewed outputs.",
+  "Manuscript Intake": "Upload or paste an existing manuscript, then review deterministic section extraction before saving.",
   "AI Disclosure": "Structured AI-use questionnaire and draft disclosure status.",
+  "Journal Finder": "Publisher and journal metadata search with source URLs, verification status, and author confirmation requirements.",
   "Journal Compliance": "Deterministic review against selected journal profile requirements.",
   "Journal Checklist": "Checklist view of profile-driven journal preparation items.",
   "Evidence Matrix": "Manual claim-to-source evidence table and claim risk scoring.",
@@ -157,6 +163,7 @@ export function WorkspaceClient({
   const [evidenceProposals, setEvidenceProposals] = useState<EvidenceProposal[]>([]);
   const [rejectedProposalReasons, setRejectedProposalReasons] = useState<Array<{ matchId: string; reason: string }>>([]);
   const [complianceProfileId, setComplianceProfileId] = useState(profile.id);
+  const [selectedJournalRecord, setSelectedJournalRecord] = useState<JournalMetadataRecord | undefined>(() => getJournalRecord(project.selectedJournalId) ?? getJournalRecord(profile.id.replace(/^journal-db-/, "")));
   const [complianceReview, setComplianceReview] = useState<JournalComplianceReview | undefined>(initialComplianceReview);
   const [aiDisclosure, setAiDisclosure] = useState<AiUseDisclosureRecord | undefined>(initialAiDisclosure);
   const [evidencePassport, setEvidencePassport] = useState<EvidencePassport | undefined>(initialEvidencePassport);
@@ -181,9 +188,9 @@ export function WorkspaceClient({
   const [statusMessage, setStatusMessage] = useState<string | null>(persistenceNotice ?? null);
   const [isPending, startTransition] = useTransition();
 
-  const checklistItems = useMemo(() => buildJournalChecklist(profile, sections), [profile, sections]);
+  const currentJournalProfile = useMemo(() => selectedJournalRecord ? journalRecordToProfile(selectedJournalRecord) : journalProfiles.find((item) => item.id === complianceProfileId) ?? profile, [complianceProfileId, profile, selectedJournalRecord]);
+  const checklistItems = useMemo(() => buildJournalChecklist(currentJournalProfile, sections), [currentJournalProfile, sections]);
   const ragPipelineStatus = useMemo(() => deriveRagPipelineStatus(initialRagPipelineStatus, sourceDocuments, documentChunks), [initialRagPipelineStatus, sourceDocuments, documentChunks]);
-  const currentJournalProfile = useMemo(() => journalProfiles.find((item) => item.id === complianceProfileId) ?? profile, [complianceProfileId, profile]);
 
   const addAudit = (action: string, details: string, persist = true) => {
     const event = { id: crypto.randomUUID(), action, actor: "Author", details, createdAt: new Date().toISOString(), projectId: project.id };
@@ -217,6 +224,22 @@ export function WorkspaceClient({
       setStatusMessage(result.message);
       if (result.ok) {
         addAudit("manuscript sections saved", "Manuscript sections saved.", false);
+      }
+    });
+  };
+
+  const saveSectionsSnapshot = (nextSections: ManuscriptSection[], acceptedCount: number) => {
+    setSections(nextSections);
+    if (persistenceMode !== "supabase") {
+      setStatusMessage(`Demo mode: ${acceptedCount} extracted section(s) saved locally for author review.`);
+      addAudit("extracted sections saved locally", `${acceptedCount} extracted manuscript section(s) saved locally as Needs Review.`);
+      return;
+    }
+    startTransition(async () => {
+      const result = await saveManuscriptSectionsAction(project.id, nextSections);
+      setStatusMessage(result.message);
+      if (result.ok) {
+        addAudit("extracted sections saved", `${acceptedCount} extracted manuscript section(s) saved to Supabase as Needs Review.`, false);
       }
     });
   };
@@ -377,14 +400,26 @@ export function WorkspaceClient({
 
   const changeComplianceProfile = (profileId: string) => {
     const selected = journalProfiles.find((item) => item.id === profileId) ?? profile;
+    setSelectedJournalRecord(undefined);
     setComplianceProfileId(selected.id);
     setStatusMessage(`Journal compliance review profile changed to ${selected.name}. Run a new review to update results.`);
     addAudit("journal profile changed", `Compliance review profile changed to ${selected.name}.`);
   };
 
+  const selectJournalRecord = (record: JournalMetadataRecord) => {
+    setSelectedJournalRecord(record);
+    setComplianceProfileId(`journal-db-${record.id}`);
+    setStatusMessage(`${record.name} selected. Needs author confirmation before submission.`);
+    addAudit("journal record selected", `${record.name} selected from Journal Finder. Author confirmation is required before submission.`);
+    startTransition(async () => {
+      const result = await saveProjectJournalSelectionAction(project.id, record.id);
+      setStatusMessage(result.message);
+    });
+  };
+
   const runComplianceReview = () => {
     startTransition(async () => {
-      const result = await runJournalComplianceReviewAction(project.id, complianceProfileId, sections, aiDisclosure);
+      const result = await runJournalComplianceReviewAction(project.id, complianceProfileId, sections, aiDisclosure, selectedJournalRecord);
       setStatusMessage(result.message);
       if (result.data) {
         setComplianceReview(result.data);
@@ -700,13 +735,15 @@ export function WorkspaceClient({
             </div>
           </div>
           <div>
-            {activeTab === "Overview" ? <Overview project={project} profile={profile} checklistItems={checklistItems} issueCount={integrityReview.issues.length} /> : null}
+            {activeTab === "Overview" ? <Overview project={project} profile={currentJournalProfile} checklistItems={checklistItems} issueCount={integrityReview.issues.length} /> : null}
+            {activeTab === "Manuscript Intake" ? <ManuscriptIntakePanel projectId={project.id} sections={sections} sourceDocuments={sourceDocuments} setSourceDocuments={setSourceDocuments} onSaveAcceptedSections={saveSectionsSnapshot} onAudit={addAudit} isPending={isPending} startTransition={startTransition} setStatusMessage={setStatusMessage} persistenceMode={persistenceMode} /> : null}
             {activeTab === "Source Library" ? <SourceLibrary projectId={project.id} sources={sourceDocuments} chunks={documentChunks} setSources={setSourceDocuments} setChunks={setDocumentChunks} onAudit={addAudit} onSave={saveSources} onEmbedSource={embedSource} isSaving={isPending} startTransition={startTransition} setStatusMessage={setStatusMessage} persistenceMode={persistenceMode} /> : null}
             {activeTab === "RAG Pipeline" ? <RagPipelinePanel status={ragPipelineStatus} sourceCount={sourceDocuments.length} chunks={documentChunks} matches={retrievalMatches} contextPacket={contextPacket} onEmbedProject={embedProject} onRunRetrieval={runRetrieval} isPending={isPending} persistenceMode={persistenceMode} /> : null}
             {activeTab === "Evidence Agent" ? <EvidenceAgentPanel matches={retrievalMatches} contextPacket={contextPacket} proposals={evidenceProposals} rejected={rejectedProposalReasons} onRun={runEvidenceProposalGeneration} onUpdate={updateEvidenceProposal} onAccept={acceptEvidenceProposal} onReject={rejectEvidenceProposal} /> : null}
             {activeTab === "Drafting Agent" ? <DraftingAgentPanel project={project} outputs={draftAgentOutputs} evidenceItems={evidenceItems} sourceDocuments={sourceDocuments} claimRiskScores={claimRiskScores} dataValidationResult={dataValidationResult} contradictionReview={contradictionReview} onGenerate={runDraftingAgent} onAccept={acceptDraftOutput} onEdit={editDraftOutput} onReject={rejectDraftOutput} isPending={isPending} /> : null}
             {activeTab === "AI Disclosure" ? <AiDisclosurePanel projectId={project.id} disclosure={aiDisclosure} onSave={saveAiDisclosure} isSaving={isPending} /> : null}
-            {activeTab === "Journal Compliance" ? <JournalCompliancePanel profileId={complianceProfileId} review={complianceReview} aiDisclosure={aiDisclosure} isPending={isPending} onProfileChange={changeComplianceProfile} onRun={runComplianceReview} onUpdateIssue={updateComplianceIssue} /> : null}
+            {activeTab === "Journal Finder" ? <JournalFinderPanel selectedRecord={selectedJournalRecord} onSelect={selectJournalRecord} /> : null}
+            {activeTab === "Journal Compliance" ? <JournalCompliancePanel profileId={complianceProfileId} selectedRecord={selectedJournalRecord} review={complianceReview} aiDisclosure={aiDisclosure} isPending={isPending} onProfileChange={changeComplianceProfile} onRun={runComplianceReview} onUpdateIssue={updateComplianceIssue} /> : null}
             {activeTab === "Journal Checklist" ? <JournalChecklist items={checklistItems} /> : null}
             {activeTab === "Evidence Matrix" ? <EvidenceMatrix items={evidenceItems} claimRiskScores={claimRiskScores} setItems={setEvidenceItems} onAudit={addAudit} onSave={saveEvidence} onScoreClaims={runClaimRiskScoring} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
             {activeTab === "Data Validator" ? <DataValidatorPanel result={dataValidationResult} onRun={runDataValidation} isPending={isPending} /> : null}
@@ -931,6 +968,375 @@ function Metric({ icon, label, value }: { icon: React.ReactElement; label: strin
   );
 }
 
+function ManuscriptIntakePanel({
+  projectId,
+  sections,
+  sourceDocuments,
+  setSourceDocuments,
+  onSaveAcceptedSections,
+  onAudit,
+  isPending,
+  startTransition,
+  setStatusMessage,
+  persistenceMode
+}: {
+  projectId: string;
+  sections: ManuscriptSection[];
+  sourceDocuments: SourceDocument[];
+  setSourceDocuments: (sources: SourceDocument[]) => void;
+  onSaveAcceptedSections: (sections: ManuscriptSection[], acceptedCount: number) => void;
+  onAudit: (action: string, details: string) => void;
+  isPending: boolean;
+  startTransition: React.TransitionStartFunction;
+  setStatusMessage: (message: string | null) => void;
+  persistenceMode: PersistenceMode;
+}) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [pastedText, setPastedText] = useState("");
+  const [detectedSections, setDetectedSections] = useState<DetectedManuscriptSection[]>([]);
+  const [intakeResult, setIntakeResult] = useState<ManuscriptIntakeResult | null>(null);
+  const [intakeError, setIntakeError] = useState<string | null>(null);
+  const [manualName, setManualName] = useState("Introduction");
+  const [manualText, setManualText] = useState("");
+
+  const runExtraction = () => {
+    const file = fileInputRef.current?.files?.[0];
+    if (!file && !pastedText.trim()) {
+      const message = "Paste manuscript text or choose a DOCX, PDF, TXT, or Markdown file before extraction.";
+      setIntakeError(message);
+      setStatusMessage(message);
+      return;
+    }
+
+    const formData = new FormData();
+    if (file) formData.set("file", file);
+    if (pastedText.trim()) formData.set("manuscriptText", pastedText);
+
+    startTransition(async () => {
+      try {
+        setIntakeError(null);
+        const result = await extractManuscriptIntakeAction(projectId, formData);
+        setStatusMessage(result.message);
+        if (result.data) {
+          setIntakeResult(result.data);
+          setDetectedSections(result.data.detectedSections);
+          if (result.data.sourceDocument) {
+            setSourceDocuments([result.data.sourceDocument, ...sourceDocuments.filter((source) => source.id !== result.data?.sourceDocument?.id)]);
+          }
+          const auditAction = file ? "manuscript uploaded" : "manuscript pasted";
+          onAudit(auditAction, result.data.status === "Extracted" ? `${result.data.detectedSections.length} section(s) extracted for author review.` : result.data.message);
+        }
+        if (!result.ok) setIntakeError(result.message);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Unknown manuscript intake error";
+        const safeMessage = `Manuscript intake failed safely: ${message}. Uploaded manuscripts are not submitted to any journal.`;
+        setIntakeError(safeMessage);
+        setStatusMessage(safeMessage);
+        onAudit("extraction failed", safeMessage);
+      }
+    });
+  };
+
+  const updateSection = (id: string, patch: Partial<DetectedManuscriptSection>) => {
+    setDetectedSections(detectedSections.map((section) => (section.id === id ? { ...section, ...patch } : section)));
+  };
+
+  const addManualSection = () => {
+    if (!manualName.trim() || !manualText.trim()) {
+      setIntakeError("Add a section name and text before adding a manual manuscript section.");
+      return;
+    }
+    const section: DetectedManuscriptSection = {
+      id: crypto.randomUUID(),
+      projectId,
+      originalName: manualName.trim(),
+      name: manualName.trim(),
+      text: manualText.trim(),
+      status: "Pending Review",
+      authorReviewStatus: "Needs Review",
+      confidence: "High",
+      source: "Manual section",
+      notes: "Manually pasted section. Author review required."
+    };
+    setDetectedSections([section, ...detectedSections]);
+    setManualName("Introduction");
+    setManualText("");
+    onAudit("manual manuscript section added", `${section.name} added for author review.`);
+  };
+
+  const saveAcceptedSections = () => {
+    const accepted = detectedSections.filter((section) => section.status === "Accepted" && section.text.trim());
+    if (accepted.length === 0) {
+      const message = "Accept at least one detected section before saving to Manuscript Sections.";
+      setIntakeError(message);
+      setStatusMessage(message);
+      return;
+    }
+    const nextSections = mergeAcceptedSections(sections, accepted);
+    onSaveAcceptedSections(nextSections, accepted.length);
+    onAudit("sections extracted", `${accepted.length} accepted extracted section(s) saved as Needs Review.`);
+  };
+
+  return (
+    <div className="grid gap-5">
+      <Notice title="Manuscript intake boundary" tone="safety">
+        Uploaded manuscripts are not submitted to any journal. Extracted sections require author review. ScholaSeal does not guarantee publication or peer-review acceptance.
+      </Notice>
+
+      {intakeError ? (
+        <Notice title="Manuscript intake did not complete" tone="warning">
+          {intakeError}
+        </Notice>
+      ) : null}
+
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-xl font-semibold">Upload or paste manuscript</h2>
+              <p className="mt-1 text-sm text-slate-600">TXT, Markdown, and pasted text are parsed directly. DOCX/PDF extraction is safely gated in the MVP.</p>
+            </div>
+            <Badge tone={persistenceMode === "supabase" ? "good" : "warn"}>{persistenceMode === "supabase" ? "Supabase metadata" : "Demo fallback"}</Badge>
+          </div>
+        </CardHeader>
+        <CardBody>
+          <div className="grid gap-4 lg:grid-cols-[0.85fr_1.15fr]">
+            <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4">
+              <FileUp className="h-6 w-6 text-mineral" />
+              <h3 className="mt-3 font-semibold text-ink">DOCX, PDF, TXT, or Markdown</h3>
+              <p className="mt-1 text-sm leading-6 text-slate-600">DOCX/PDF files can be registered, but extraction is not configured yet. ScholaSeal will not fake extracted text.</p>
+              <input ref={fileInputRef} className="mt-4 block w-full text-sm text-slate-700 file:mr-4 file:rounded-md file:border-0 file:bg-ink file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white" type="file" accept=".docx,.pdf,.txt,.md,.markdown,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+            </div>
+            <Field label="Paste full manuscript text">
+              <textarea className={inputClass} rows={9} value={pastedText} onChange={(event) => setPastedText(event.target.value)} placeholder="Paste title, abstract, sections, references, and declarations. Extracted sections will be marked Needs Review." />
+            </Field>
+          </div>
+          <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm text-slate-600">No claim extraction or manuscript generation runs during intake.</p>
+            <Button type="button" onClick={runExtraction} disabled={isPending} className="w-full sm:w-auto">
+              <FileText className="h-4 w-4" />
+              {isPending ? "Extracting..." : "Extract sections"}
+            </Button>
+          </div>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Paste individual section manually</h2>
+          <p className="mt-1 text-sm text-slate-600">Use this when automatic heading detection misses a section or when you want to provide one section at a time.</p>
+        </CardHeader>
+        <CardBody>
+          <div className="grid gap-4 lg:grid-cols-[0.45fr_1fr]">
+            <Field label="Section name">
+              <input className={inputClass} value={manualName} onChange={(event) => setManualName(event.target.value)} />
+            </Field>
+            <Field label="Section text">
+              <textarea className={inputClass} rows={4} value={manualText} onChange={(event) => setManualText(event.target.value)} />
+            </Field>
+          </div>
+          <div className="mt-4 flex justify-end">
+            <Button type="button" variant="secondary" onClick={addManualSection}>
+              <Plus className="h-4 w-4" />
+              Add manual section
+            </Button>
+          </div>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-xl font-semibold">Detected sections</h2>
+              <p className="mt-1 text-sm text-slate-600">Review, edit, accept, reject, or rename sections before saving them into the manuscript editor.</p>
+            </div>
+            <Button type="button" onClick={saveAcceptedSections} disabled={isPending || detectedSections.length === 0} className="w-full sm:w-auto">
+              Save accepted sections
+            </Button>
+          </div>
+        </CardHeader>
+        <CardBody>
+          {intakeResult ? (
+            <div className="mb-4 grid gap-3 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700 sm:grid-cols-3">
+              <div><strong className="text-ink">Status:</strong> {intakeResult.status}</div>
+              <div><strong className="text-ink">Format:</strong> {intakeResult.format}</div>
+              <div><strong className="text-ink">Sections:</strong> {detectedSections.length}</div>
+              {intakeResult.rawReferenceBlock ? <div className="sm:col-span-3"><strong className="text-ink">References:</strong> Raw reference block detected for future DOI lookup.</div> : null}
+              {intakeResult.warnings.map((warning) => <div key={warning} className="sm:col-span-3"><strong className="text-ink">Warning:</strong> {warning}</div>)}
+            </div>
+          ) : null}
+          {detectedSections.length === 0 ? (
+            <EmptyState title="No detected manuscript sections yet" description="Upload or paste manuscript text, or add a section manually. DOCX/PDF extraction returns a safe not-configured notice in the MVP." />
+          ) : (
+            <div className="grid gap-4">
+              {detectedSections.map((section) => (
+                <div key={section.id} className="rounded-lg border border-slate-200 bg-white p-4">
+                  <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                    <div className="grid flex-1 gap-3 sm:grid-cols-[0.4fr_1fr]">
+                      <Field label="Section name">
+                        <input className={inputClass} value={section.name} onChange={(event) => updateSection(section.id, { name: event.target.value })} />
+                      </Field>
+                      <Field label="Extracted text">
+                        <textarea className={inputClass} rows={5} value={section.text} onChange={(event) => updateSection(section.id, { text: event.target.value })} />
+                      </Field>
+                    </div>
+                    <div className="flex flex-wrap gap-2 lg:max-w-48">
+                      <Badge tone={section.status === "Accepted" ? "good" : section.status === "Rejected" ? "danger" : "warn"}>{section.status}</Badge>
+                      <Badge tone="info">{section.authorReviewStatus}</Badge>
+                      <Badge tone="neutral">{section.confidence} confidence</Badge>
+                    </div>
+                  </div>
+                  <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:justify-end">
+                    <Button type="button" variant="subtle" onClick={() => {
+                      updateSection(section.id, { status: "Rejected" });
+                      onAudit("section rejected", `${section.name} rejected from manuscript intake.`);
+                    }}>Reject</Button>
+                    <Button type="button" variant="secondary" onClick={() => {
+                      updateSection(section.id, { status: "Pending Review" });
+                      onAudit("section updated", `${section.name} returned to pending review.`);
+                    }}>Needs review</Button>
+                    <Button type="button" onClick={() => {
+                      updateSection(section.id, { status: "Accepted", authorReviewStatus: "Needs Review" });
+                      onAudit("section accepted", `${section.name} accepted for manuscript section save.`);
+                    }}>Accept</Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardBody>
+      </Card>
+    </div>
+  );
+}
+
+function JournalFinderPanel({
+  selectedRecord,
+  onSelect
+}: {
+  selectedRecord?: JournalMetadataRecord;
+  onSelect: (record: JournalMetadataRecord) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [publisherFilter, setPublisherFilter] = useState("All publishers");
+  const filteredRecords = useMemo(() => {
+    const byQuery = searchJournalRecords(query);
+    if (publisherFilter === "All publishers") return byQuery;
+    return byQuery.filter((record) => record.publisherName === publisherFilter);
+  }, [query, publisherFilter]);
+
+  return (
+    <div className="grid gap-5">
+      <Notice title="Journal rules require author confirmation" tone="safety">
+        Journal Finder stores publisher-level starter metadata with source URLs, last checked dates, and verification status. Do not submit without checking the current target journal author instructions.
+      </Notice>
+
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+            <div>
+              <h2 className="text-xl font-semibold">Journal Finder</h2>
+              <p className="mt-1 text-sm text-slate-600">Search manually curated publisher starter records. Crossref, OpenAlex, and DOAJ lookup interfaces are prepared but not connected in the MVP.</p>
+            </div>
+            {selectedRecord ? (
+              <Badge tone="warn">Selected: {selectedRecord.publisherName}</Badge>
+            ) : (
+              <Badge tone="neutral">Generic fallback active</Badge>
+            )}
+          </div>
+        </CardHeader>
+        <CardBody>
+          <div className="grid gap-3 lg:grid-cols-[1fr_260px]">
+            <Field label="Search journal or publisher metadata">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                <input className={cn(inputClass, "pl-9")} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search Elsevier, IEEE, PLOS, computer science, open science..." />
+              </div>
+            </Field>
+            <Field label="Publisher">
+              <select className={inputClass} value={publisherFilter} onChange={(event) => setPublisherFilter(event.target.value)}>
+                <option>All publishers</option>
+                {publisherRecords.map((publisher) => <option key={publisher.id}>{publisher.name}</option>)}
+              </select>
+            </Field>
+          </div>
+
+          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+            <MetricCard label="Starter records" value={String(journalDatabaseRecords.length)} detail="Major publishers only" />
+            <MetricCard label="Verification mode" value="Author confirm" detail="No rule is treated as automatically current" />
+            <MetricCard label="Lookup providers" value="3 prepared" detail="Crossref, OpenAlex, DOAJ interfaces" />
+          </div>
+        </CardBody>
+      </Card>
+
+      <div className="grid gap-4">
+        {filteredRecords.length === 0 ? (
+          <EmptyState title="No journal metadata records found" description="Try another publisher, discipline, ISSN, or journal-name search. Generic journal profile fallback remains available." />
+        ) : filteredRecords.map((record) => (
+          <Card key={record.id}>
+            <CardHeader>
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-lg font-semibold text-ink">{record.name}</h3>
+                    {selectedRecord?.id === record.id ? <Badge tone="good">Selected</Badge> : null}
+                  </div>
+                  <p className="mt-1 text-sm text-slate-600">{record.publisherName} - {record.discipline} - {record.category}</p>
+                </div>
+                <div className="flex flex-wrap gap-2 lg:justify-end">
+                  <Badge tone={journalVerificationTone(record.verificationStatus)}>{record.verificationStatus}</Badge>
+                  <Badge tone="info">{record.confidenceLevel} confidence</Badge>
+                </div>
+              </div>
+            </CardHeader>
+            <CardBody>
+              <div className="grid gap-4 xl:grid-cols-[1fr_0.85fr]">
+                <div>
+                  <div className="grid gap-3 text-sm text-slate-700 sm:grid-cols-2">
+                    <div><strong className="text-ink">ISSN:</strong> {record.issn ?? "Not stored in starter record"}</div>
+                    <div><strong className="text-ink">eISSN:</strong> {record.eissn ?? "Not stored in starter record"}</div>
+                    <div><strong className="text-ink">Last checked:</strong> {record.lastVerifiedDate}</div>
+                    <div><strong className="text-ink">Author confirmation:</strong> Required before submission</div>
+                  </div>
+                  <div className="mt-4 grid gap-2 text-sm">
+                    <a className="font-medium text-mineral underline-offset-4 hover:underline" href={record.authorGuidelinesUrl} target="_blank" rel="noreferrer">Author guidelines source</a>
+                    <a className="font-medium text-mineral underline-offset-4 hover:underline" href={record.aiPolicyUrl} target="_blank" rel="noreferrer">AI policy source</a>
+                  </div>
+                  <div className="mt-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-900">
+                    Needs author confirmation before submission. ScholaSeal does not claim these journal rules are current and does not predict acceptance.
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                  <h4 className="font-semibold text-ink">Requirement signals</h4>
+                  <div className="mt-3 grid gap-2">
+                    {record.requirements.slice(0, 6).map((requirement) => (
+                      <div key={requirement.id} className="flex items-start justify-between gap-3 rounded-md bg-white p-2 text-sm">
+                        <div>
+                          <div className="font-medium text-ink">{requirement.requirementName}</div>
+                          <div className="text-xs text-slate-500">Checked {requirement.lastCheckedDate}</div>
+                        </div>
+                        <Badge tone={requirement.applicability === "Required" ? "danger" : requirement.applicability === "Unknown" ? "neutral" : "warn"}>{requirement.applicability}</Badge>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-sm text-slate-600">{record.referenceStyleNote}</p>
+                <Button type="button" onClick={() => onSelect(record)} className="w-full sm:w-auto">
+                  <ClipboardCheck className="h-4 w-4" />
+                  Use for compliance
+                </Button>
+              </div>
+            </CardBody>
+          </Card>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function SourceLibrary({
   projectId,
   sources,
@@ -962,6 +1368,7 @@ function SourceLibrary({
   const [expandedSourceId, setExpandedSourceId] = useState<string | null>(null);
   const [chunkSize, setChunkSize] = useState(1200);
   const [overlap, setOverlap] = useState(120);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Omit<SourceDocument, "id" | "createdAt" | "updatedAt">>({
     title: "",
     authors: "",
@@ -1010,7 +1417,16 @@ function SourceLibrary({
   const uploadSource = () => {
     const file = fileInputRef.current?.files?.[0];
     if (!file) {
-      setStatusMessage("Choose a PDF, TXT, CSV, or Markdown/notes file before starting ingestion.");
+      const message = "Choose a PDF, TXT, CSV, or Markdown/notes file before starting ingestion.";
+      setUploadError(message);
+      setStatusMessage(message);
+      return;
+    }
+
+    if (isDocxUpload(file)) {
+      const message = "DOCX extraction is not configured yet. Upload TXT, CSV, Markdown, or PDF metadata for now.";
+      setUploadError(message);
+      setStatusMessage(message);
       return;
     }
 
@@ -1027,17 +1443,31 @@ function SourceLibrary({
     formData.set("overlap", String(overlap));
 
     startTransition(async () => {
-      const result = await ingestSourceFileAction(projectId, formData);
-      setStatusMessage(result.message);
-      if (result.data) {
-        const nextSource = result.data.source;
-        const nextChunks = result.data.chunks;
-        setSources([nextSource, ...sources.filter((source) => source.id !== nextSource.id)]);
-        setChunks([...nextChunks, ...chunks.filter((chunk) => chunk.sourceDocumentId !== nextSource.id)]);
-        onAudit("source ingestion run", `${file.name} processed with ${nextChunks.length} extracted chunks.`);
-        if (fileInputRef.current) {
-          fileInputRef.current.value = "";
+      try {
+        setUploadError(null);
+        const result = await ingestSourceFileAction(projectId, formData);
+        setStatusMessage(result.message);
+        if (!result.ok) {
+          setUploadError(result.message);
+          onAudit("source ingestion failed", `${file.name} could not be ingested: ${result.message}`);
+          return;
         }
+        if (result.data) {
+          const nextSource = result.data.source;
+          const nextChunks = result.data.chunks;
+          setSources([nextSource, ...sources.filter((source) => source.id !== nextSource.id)]);
+          setChunks([...nextChunks, ...chunks.filter((chunk) => chunk.sourceDocumentId !== nextSource.id)]);
+          onAudit("source ingestion run", `${file.name} processed with ${nextChunks.length} extracted chunks.`);
+          if (fileInputRef.current) {
+            fileInputRef.current.value = "";
+          }
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Unknown upload error";
+        const safeMessage = `Source upload failed safely: ${message}. No research content was generated or submitted.`;
+        setUploadError(safeMessage);
+        setStatusMessage(safeMessage);
+        onAudit("source ingestion failed", `${file.name} could not be ingested: ${safeMessage}`);
       }
     });
   };
@@ -1045,8 +1475,14 @@ function SourceLibrary({
   return (
     <div className="grid gap-5">
       <Notice title="Author verification required" tone="warning">
-        Uploaded text, CSV, and notes can be extracted and chunked for retrieval preparation. PDF extraction is intentionally gated until a reliable parser is configured; ScholaSeal will not fake extracted PDF text.
+        Uploaded TXT, CSV, and Markdown/notes can be extracted and chunked for retrieval preparation. PDF metadata can be registered while extraction is gated. DOCX extraction is not configured yet. ScholaSeal will not fake extracted document text.
       </Notice>
+
+      {uploadError ? (
+        <Notice title="Source upload did not complete" tone="warning">
+          {uploadError}
+        </Notice>
+      ) : null}
 
       <Card>
         <CardHeader>
@@ -1062,9 +1498,9 @@ function SourceLibrary({
           <div className="grid gap-4 lg:grid-cols-[1fr_0.8fr]">
             <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4">
               <FileUp className="h-6 w-6 text-mineral" />
-              <h3 className="mt-3 font-semibold text-ink">PDF, TXT, CSV, Markdown, or notes</h3>
-              <p className="mt-1 text-sm leading-6 text-slate-600">Text-based files are extracted and chunked. PDFs are uploaded/registered, then marked for review until PDF parsing is configured.</p>
-              <input ref={fileInputRef} className="mt-4 block w-full text-sm text-slate-700 file:mr-4 file:rounded-md file:border-0 file:bg-ink file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white" type="file" accept=".pdf,.txt,.csv,.md,.markdown,text/plain,text/csv,application/pdf" />
+              <h3 className="mt-3 font-semibold text-ink">PDF metadata, TXT, CSV, Markdown, or notes</h3>
+              <p className="mt-1 text-sm leading-6 text-slate-600">Text-based files are extracted and chunked. PDFs are uploaded/registered, then marked for review until PDF parsing is configured. DOCX files are rejected with a safe notice.</p>
+              <input ref={fileInputRef} className="mt-4 block w-full text-sm text-slate-700 file:mr-4 file:rounded-md file:border-0 file:bg-ink file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white" type="file" accept=".pdf,.txt,.csv,.md,.markdown,.doc,.docx,text/plain,text/csv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
             </div>
             <div className="grid gap-4">
               <div className="grid gap-4 sm:grid-cols-2">
@@ -1124,7 +1560,7 @@ function SourceLibrary({
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Source type">
                 <select className={inputClass} value={draft.sourceType} onChange={(event) => setDraft({ ...draft, sourceType: event.target.value as SourceType })}>
-                  {["PDF", "Dataset", "Notes", "Web", "DOI", "Manual"].map((value) => <option key={value}>{value}</option>)}
+                  {["PDF", "Dataset", "Notes", "Web", "DOI", "Manual", "Manuscript Upload"].map((value) => <option key={value}>{value}</option>)}
                 </select>
               </Field>
               <Field label="Verification status">
@@ -1259,6 +1695,29 @@ function formatFileSize(size: number) {
   if (size < 1024) return `${size} B`;
   if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
   return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function isDocxUpload(file: File) {
+  const name = file.name.toLowerCase();
+  return name.endsWith(".docx") || name.endsWith(".doc") || file.type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+}
+
+function mergeAcceptedSections(existing: ManuscriptSection[], accepted: DetectedManuscriptSection[]) {
+  const converted = accepted.map((section) => ({
+    id: crypto.randomUUID(),
+    projectId: section.projectId,
+    name: section.name.trim() || section.originalName,
+    draftText: section.text,
+    linkedEvidenceCount: 0,
+    unsupportedClaimCount: 0,
+    authorReviewStatus: "Needs Review" as ReviewStatus,
+    lastUpdated: new Date().toISOString()
+  }));
+  const acceptedNames = new Set(converted.map((section) => section.name.toLowerCase()));
+  return [
+    ...existing.filter((section) => !acceptedNames.has(section.name.toLowerCase())),
+    ...converted
+  ];
 }
 
 function RagPipelinePanel({
@@ -2011,6 +2470,7 @@ function AiDisclosurePanel({
 
 function JournalCompliancePanel({
   profileId,
+  selectedRecord,
   review,
   aiDisclosure,
   isPending,
@@ -2019,6 +2479,7 @@ function JournalCompliancePanel({
   onUpdateIssue
 }: {
   profileId: string;
+  selectedRecord?: JournalMetadataRecord;
   review?: JournalComplianceReview;
   aiDisclosure?: AiUseDisclosureRecord;
   isPending: boolean;
@@ -2034,7 +2495,7 @@ function JournalCompliancePanel({
   return (
     <div className="grid gap-5">
       <Notice title="Journal rules must be verified by the author" tone="safety">
-        This deterministic review uses only ScholaSeal starter journal profiles. It does not invent journal rules and does not replace checking the current author instructions.
+        This deterministic review uses {selectedRecord ? "the selected Journal Finder record plus ScholaSeal profile mapping" : "ScholaSeal starter journal profiles"}. It does not invent journal rules and does not replace checking the current author instructions.
       </Notice>
 
       <Card>
@@ -2043,10 +2504,14 @@ function JournalCompliancePanel({
             <div>
               <h2 className="text-xl font-semibold">Journal Compliance Agent</h2>
               <p className="mt-1 text-sm text-slate-600">Evaluate required sections, declarations, disclosure statements, references, captions, ethics, and supplementary material notes.</p>
+              {selectedRecord ? (
+                <p className="mt-2 text-sm text-amber-700">Selected journal record: {selectedRecord.name}. Source rules are marked {selectedRecord.verificationStatus}; author confirmation is required before submission.</p>
+              ) : null}
             </div>
             <div className="grid w-full gap-3 sm:grid-cols-[1fr_auto] lg:w-auto">
               <Field label="Review profile">
                 <select className={inputClass} value={profileId} onChange={(event) => onProfileChange(event.target.value)}>
+                  {selectedRecord ? <option value={`journal-db-${selectedRecord.id}`}>{selectedRecord.name}</option> : null}
                   {journalProfiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
                 </select>
               </Field>
@@ -2101,6 +2566,12 @@ function JournalCompliancePanel({
                       <h3 className="font-semibold text-ink">{issue.requirementName}</h3>
                       <p className="mt-1 text-sm leading-6 text-slate-600">{issue.explanation}</p>
                       <p className="mt-2 text-sm font-medium text-ink">{issue.recommendedAction}</p>
+                      {issue.sourceUrl ? (
+                        <p className="mt-2 text-xs leading-5 text-slate-500">
+                          Source: <a className="text-mineral underline-offset-4 hover:underline" href={issue.sourceUrl} target="_blank" rel="noreferrer">{issue.sourceUrl}</a>
+                          {issue.lastCheckedDate ? ` - checked ${issue.lastCheckedDate}` : ""} {issue.verificationStatus ? `- ${issue.verificationStatus}` : ""}
+                        </p>
+                      ) : null}
                     </div>
                     <div className="flex flex-wrap gap-2 lg:justify-end">
                       <Badge tone={complianceTone(issue.status)}>{issue.status}</Badge>
@@ -2133,6 +2604,13 @@ function complianceTone(status: ComplianceStatus): "good" | "warn" | "danger" | 
   if (status === "Needs Review") return "warn";
   if (status === "Not Applicable") return "neutral";
   return "info";
+}
+
+function journalVerificationTone(status: JournalMetadataRecord["verificationStatus"]): "good" | "warn" | "danger" | "neutral" | "info" {
+  if (status === "Verified") return "good";
+  if (status === "Needs Author Confirmation") return "warn";
+  if (status === "Outdated") return "danger";
+  return "neutral";
 }
 
 function JournalChecklist({ items }: { items: ChecklistItem[] }) {

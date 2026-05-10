@@ -9,7 +9,7 @@ export type IngestionResult<T> = {
 export type ExtractedText = {
   text: string;
   pageCount?: number;
-  extractionKind: "plain_text" | "csv" | "markdown" | "pdf_not_configured";
+  extractionKind: "plain_text" | "csv" | "markdown" | "pdf_not_configured" | "docx_not_configured" | "unsupported_not_configured";
   metadata: Record<string, unknown>;
 };
 
@@ -45,6 +45,8 @@ export interface ChunkingService {
 }
 
 const pdfNotConfiguredMessage = "PDF extraction not configured yet. The file can be registered and uploaded, but ScholaSeal will not fake PDF text extraction.";
+export const docxNotConfiguredMessage = "DOCX extraction is not configured yet. Upload TXT, CSV, Markdown, or PDF metadata for now.";
+export const unsupportedFileMessage = "This file type is not supported by the MVP ingestion pipeline. Upload TXT, CSV, Markdown, or PDF metadata for now.";
 
 export class MvpTextExtractionService implements TextExtractionService {
   async extractText(input: TextExtractionInput): Promise<IngestionResult<ExtractedText>> {
@@ -60,6 +62,30 @@ export class MvpTextExtractionService implements TextExtractionService {
         data: {
           text: "",
           extractionKind: "pdf_not_configured",
+          metadata: { fileName, mimeType }
+        }
+      };
+    }
+
+    if (isDocxFile(fileName, mimeType)) {
+      return {
+        status: "not_configured",
+        message: docxNotConfiguredMessage,
+        data: {
+          text: "",
+          extractionKind: "docx_not_configured",
+          metadata: { fileName, mimeType }
+        }
+      };
+    }
+
+    if (!isSupportedTextLikeFile(sourceType, extension, mimeType)) {
+      return {
+        status: "not_configured",
+        message: unsupportedFileMessage,
+        data: {
+          text: "",
+          extractionKind: "unsupported_not_configured",
           metadata: { fileName, mimeType }
         }
       };
@@ -125,6 +151,25 @@ export function inferSourceType(fileName: string, mimeType = ""): SourceType {
   if (extension === "md" || extension === "markdown" || mimeType.includes("markdown")) return "Notes";
   if (extension === "txt" || mimeType.startsWith("text/")) return "Notes";
   return "Manual";
+}
+
+export function isDocxFile(fileName: string, mimeType = "") {
+  const extension = fileName.split(".").pop()?.toLowerCase() ?? "";
+  return extension === "docx" || mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+}
+
+export function isUnsupportedUpload(fileName: string, mimeType = "") {
+  const sourceType = inferSourceType(fileName, mimeType);
+  const extension = fileName.split(".").pop()?.toLowerCase() ?? "";
+  if (sourceType === "PDF" || sourceType === "Dataset" || sourceType === "Notes") return false;
+  return !isSupportedTextLikeFile(sourceType, extension, mimeType);
+}
+
+function isSupportedTextLikeFile(sourceType: SourceType, extension: string, mimeType: string) {
+  if (sourceType === "Dataset" || sourceType === "Notes") return true;
+  if (["txt", "csv", "md", "markdown"].includes(extension)) return true;
+  if (mimeType.startsWith("text/") || mimeType.includes("csv") || mimeType.includes("markdown")) return true;
+  return false;
 }
 
 export function chunkPlainText(input: ChunkingInput): DocumentChunk[] {

@@ -10,6 +10,7 @@ type ProjectRow = {
   target_journal: string;
   journal_profile_id?: string | null;
   journal_profile_key?: string | null;
+  selected_journal_id?: string | null;
   keywords?: string[] | null;
   status: string;
   created_at: string;
@@ -134,6 +135,7 @@ type JournalComplianceIssueRow = {
   recommended_action?: string | null;
   profile_source?: string | null;
   resolved?: boolean | null;
+  metadata?: Record<string, unknown> | null;
   created_at: string;
   updated_at: string;
 };
@@ -294,6 +296,7 @@ export function mapProject(row: ProjectRow): ManuscriptProject {
     abstractOrIdea: row.abstract_or_idea ?? "",
     targetJournal: row.target_journal,
     journalProfileId: row.journal_profile_key ?? row.journal_profile_id ?? "generic-academic",
+    selectedJournalId: row.selected_journal_id ?? undefined,
     keywords: row.keywords ?? [],
     status: row.status as ProjectStatus,
     createdAt: row.created_at,
@@ -434,6 +437,9 @@ export function mapJournalComplianceIssue(row: JournalComplianceIssueRow): Journ
     explanation: row.explanation ?? "",
     recommendedAction: row.recommended_action ?? "",
     profileSource: row.profile_source ?? "",
+    sourceUrl: typeof row.metadata?.source_url === "string" ? row.metadata.source_url : undefined,
+    lastCheckedDate: typeof row.metadata?.last_checked_date === "string" ? row.metadata.last_checked_date : undefined,
+    verificationStatus: typeof row.metadata?.verification_status === "string" ? row.metadata.verification_status as JournalComplianceIssue["verificationStatus"] : undefined,
     resolved: row.resolved ?? false,
     createdAt: row.created_at,
     updatedAt: row.updated_at

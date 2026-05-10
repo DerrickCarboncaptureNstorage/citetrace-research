@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SourceDocument } from "@/modules/core/types";
-import { MvpTextExtractionService, chunkPlainText, inferSourceType } from "./ingestion";
+import { MvpTextExtractionService, chunkPlainText, docxNotConfiguredMessage, inferSourceType, isUnsupportedUpload, unsupportedFileMessage } from "./ingestion";
 
 const source: SourceDocument = {
   id: "source-1",
@@ -59,6 +59,31 @@ describe("ingestion foundation", () => {
     expect(result.status).toBe("not_configured");
     expect(result.data?.text).toBe("");
     expect(result.message).toContain("will not fake PDF text extraction");
+  });
+
+  it("does not attempt DOCX extraction", async () => {
+    const file = new File(["PK"], "draft.docx", { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+    const result = await new MvpTextExtractionService().extractText({
+      sourceDocument: { ...source, sourceType: "Manual" },
+      file
+    });
+
+    expect(result.status).toBe("not_configured");
+    expect(result.data?.text).toBe("");
+    expect(result.data?.extractionKind).toBe("docx_not_configured");
+    expect(result.message).toBe(docxNotConfiguredMessage);
+  });
+
+  it("rejects unsupported upload types before text extraction", async () => {
+    const file = new File(["binary"], "archive.zip", { type: "application/zip" });
+    const result = await new MvpTextExtractionService().extractText({
+      sourceDocument: { ...source, sourceType: "Manual" },
+      file
+    });
+
+    expect(isUnsupportedUpload(file.name, file.type)).toBe(true);
+    expect(result.status).toBe("not_configured");
+    expect(result.message).toBe(unsupportedFileMessage);
   });
 
   it("infers supported source types from file metadata", () => {

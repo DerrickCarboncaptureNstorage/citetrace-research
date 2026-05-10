@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AiUseDisclosureRecord, ManuscriptSection } from "@/modules/core/types";
+import { journalDatabaseRecords } from "@/modules/journals/database";
 import { getJournalProfile } from "@/modules/journals/profiles";
 import { runJournalComplianceAgent } from "./journal-compliance-agent";
 
@@ -104,5 +105,21 @@ describe("Journal Compliance Agent", () => {
     expect(aiUse?.status).toBe("Complete");
     expect(aiUse?.resolved).toBe(true);
     expect(aiUse?.recommendedAction).toContain("current AI-use disclosure instructions");
+  });
+
+  it("uses selected journal database records with source verification metadata", () => {
+    const journalRecord = journalDatabaseRecords.find((record) => record.publisherName === "PLOS") ?? journalDatabaseRecords[0];
+    const result = runJournalComplianceAgent({
+      projectId: "project-1",
+      profile: getJournalProfile("generic-academic"),
+      journalRecord,
+      sections: []
+    });
+
+    const references = result.data?.issues.find((issue) => issue.requirementKey === "references");
+    expect(result.data?.journalProfileName).toBe(journalRecord.name);
+    expect(result.data?.summary).toContain("author confirmation");
+    expect(references?.sourceUrl).toBe(journalRecord.authorGuidelinesUrl);
+    expect(references?.verificationStatus).toBe("Needs Author Confirmation");
   });
 });

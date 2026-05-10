@@ -1,9 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ClaimRiskScore, ComplianceStatus, ContradictionReviewResult, DataValidationResult, DocumentChunk, DraftAgentOutput, DraftSection, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityReviewResult, JournalComplianceIssue, JournalComplianceReview, ManuscriptProject, RejectionRiskMapResult, ReproducibilityReviewResult, ResearchIntegrityExportPack, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
+import type { AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ClaimRiskScore, ComplianceStatus, ContradictionReviewResult, DataValidationResult, DocumentChunk, DraftAgentOutput, DraftSection, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityReviewResult, JournalComplianceIssue, JournalComplianceReview, JournalMetadataRecord, ManuscriptIntakeResult, ManuscriptProject, RejectionRiskMapResult, ReproducibilityReviewResult, ResearchIntegrityExportPack, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, SourceDocument } from "@/modules/core/types";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { journalProfiles } from "@/modules/journals/profiles";
+import { getJournalRecord, journalRecordToProfile } from "@/modules/journals/database";
 import { getResearchFieldProfile } from "@/modules/fields/profiles";
 import type { NewProjectInput } from "@/modules/projects/schemas";
 import { initialManuscriptSections } from "@/modules/projects/mock-data";
@@ -18,7 +19,8 @@ import { runDataToClaimValidation } from "@/modules/data-validator/data-to-claim
 import { runContradictionReview } from "@/modules/contradictions/contradictory-evidence-finder";
 import { runJournalRejectionRiskMap } from "@/modules/rejection-risk/journal-rejection-risk";
 import { runDraftingAgent } from "@/modules/drafting/drafting-agent";
-import { MvpChunkingService, MvpMetadataExtractionService, MvpTextExtractionService, inferSourceType } from "@/modules/rag/ingestion";
+import { createNotConfiguredIntakeResult, inferManuscriptFormat, parseManuscriptText } from "@/modules/manuscript/intake";
+import { MvpChunkingService, MvpMetadataExtractionService, MvpTextExtractionService, docxNotConfiguredMessage, inferSourceType, isDocxFile, isUnsupportedUpload, unsupportedFileMessage } from "@/modules/rag/ingestion";
 import { MockEmbeddingProvider, getDefaultEmbeddingProvider } from "@/modules/rag/embeddings";
 import { SupabaseRetrievalService, buildContextPacket, deterministicVectorSearch, keywordFallbackSearch } from "@/modules/rag/retrieval";
 import { mapAiDisclosure, mapClaimRiskScore, mapContradictionReview, mapDataValidationResult, mapDocumentChunk, mapDraftAgentOutput, mapEvidencePassport, mapIntegrityReview, mapJournalComplianceIssue, mapJournalComplianceReview, mapProject, mapRejectionRiskMap, mapReproducibilityReview, mapReviewerRiskSimulation, mapSourceDocument } from "./mappers";
@@ -33,6 +35,14 @@ type PersistenceActionResult<T = unknown> = {
 type IngestedSourcePayload = {
   source: SourceDocument;
   chunks: DocumentChunk[];
+};
+
+type ManuscriptUploadPersistenceInput = {
+  projectId: string;
+  result: ManuscriptIntakeResult;
+  file?: File;
+  source?: SourceDocument;
+  rawText?: string;
 };
 
 type EmbeddingBatchPayload = {
@@ -254,6 +264,45 @@ export async function createProjectAction(input: NewProjectInput): Promise<Persi
   return { ok: true, mode: "supabase", data: project, message: "Project saved to Supabase." };
 }
 
+export async function saveProjectJournalSelectionAction(projectId: string, journalRecordId: string): Promise<PersistenceActionResult<ManuscriptProject>> {
+  const record = getJournalRecord(journalRecordId);
+  if (!record) {
+    return { ok: false, mode: "mock", message: "Journal record was not found in the ScholaSeal starter database." };
+  }
+
+  const derivedProfile = journalRecordToProfile(record);
+  const { supabase, userId, message } = await requireSupabaseUser();
+  if (!supabase || !userId) {
+    return {
+      ok: true,
+      mode: "mock",
+      message: `Demo mode: selected ${record.name} locally. ${message}`.trim()
+    };
+  }
+
+  const { data, error } = await supabase
+    .from("manuscript_projects")
+    .update({
+      target_journal: record.name,
+      journal_profile_key: derivedProfile.id,
+      selected_journal_id: record.id,
+      updated_at: new Date().toISOString()
+    })
+    .eq("id", projectId)
+    .eq("user_id", userId)
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    return { ok: false, mode: "supabase", message: `Journal selection save failed: ${error?.message ?? "No row returned"}` };
+  }
+
+  await appendAuditLog(projectId, "journal record selected", `${record.name} selected for journal compliance. Author confirmation is required before submission.`, userId);
+  revalidatePath(`/projects/${projectId}`);
+  revalidatePath("/dashboard");
+  return { ok: true, mode: "supabase", data: mapProject(data), message: `${record.name} selected. Needs author confirmation before submission.` };
+}
+
 export async function saveEvidenceItemsAction(projectId: string, items: EvidenceItem[]): Promise<PersistenceActionResult> {
   const { supabase, userId, message } = await requireSupabaseUser();
   if (!supabase || !userId) {
@@ -375,44 +424,115 @@ export async function saveSourceDocumentsAction(projectId: string, sources: Sour
   return { ok: true, mode: "supabase", message: "Source library saved to Supabase." };
 }
 
+export async function extractManuscriptIntakeAction(projectId: string, formData: FormData): Promise<PersistenceActionResult<ManuscriptIntakeResult>> {
+  try {
+    const file = formData.get("file");
+    const pastedText = String(formData.get("manuscriptText") ?? "").trim();
+    const now = new Date().toISOString();
+
+    if (file instanceof File && file.size > 0) {
+      const format = inferManuscriptFormat(file.name, file.type);
+      const source = createManuscriptUploadSource(projectId, file, now);
+
+      if (format === "DOCX" || format === "PDF") {
+        const result = createNotConfiguredIntakeResult(projectId, format, { ...source, ingestionStatus: "Needs Review" });
+        const persisted = await persistManuscriptUpload({ projectId, result, file, source: result.sourceDocument });
+        return { ok: true, mode: persisted.mode, data: persisted.result, message: persisted.message };
+      }
+
+      if (format === "Unsupported") {
+        return {
+          ok: false,
+          mode: "mock",
+          message: "Unsupported manuscript file type. Paste text or upload TXT/Markdown for now."
+        };
+      }
+
+      const text = await file.text();
+      const parsed = parseManuscriptText({
+        projectId,
+        text,
+        method: "Upload",
+        format,
+        sourceDocument: { ...source, ingestionStatus: "Extracted", lastIngestedAt: now }
+      });
+      const persisted = await persistManuscriptUpload({ projectId, result: parsed, file, source: parsed.sourceDocument, rawText: text });
+      return { ok: parsed.status === "Extracted", mode: persisted.mode, data: persisted.result, message: persisted.message };
+    }
+
+    if (pastedText) {
+      const parsed = parseManuscriptText({
+        projectId,
+        text: pastedText,
+        method: "Paste",
+        format: "Pasted text"
+      });
+      const persisted = await persistManuscriptUpload({ projectId, result: parsed, rawText: pastedText });
+      return { ok: parsed.status === "Extracted", mode: persisted.mode, data: persisted.result, message: persisted.message };
+    }
+
+    return {
+      ok: false,
+      mode: "mock",
+      message: "Paste manuscript text or choose a TXT, Markdown, DOCX, or PDF file before extraction."
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown manuscript intake error";
+    return {
+      ok: false,
+      mode: "mock",
+      message: `Manuscript intake failed safely: ${message}. Uploaded manuscripts are not submitted to any journal.`
+    };
+  }
+}
+
 export async function ingestSourceFileAction(projectId: string, formData: FormData): Promise<PersistenceActionResult<IngestedSourcePayload>> {
-  const file = formData.get("file");
-  if (!(file instanceof File) || file.size === 0) {
-    return { ok: false, mode: "mock", message: "Choose a PDF, TXT, CSV, or Markdown/notes file before starting ingestion." };
-  }
+  try {
+    const file = formData.get("file");
+    if (!(file instanceof File) || file.size === 0) {
+      return { ok: false, mode: "mock", message: "Choose a PDF, TXT, CSV, or Markdown/notes file before starting ingestion." };
+    }
 
-  const maxFileSize = 10 * 1024 * 1024;
-  if (file.size > maxFileSize) {
-    return { ok: false, mode: "mock", message: "Upload is limited to 10 MB in the MVP ingestion pipeline." };
-  }
+    const maxFileSize = 10 * 1024 * 1024;
+    if (file.size > maxFileSize) {
+      return { ok: false, mode: "mock", message: "Upload is limited to 10 MB in the MVP ingestion pipeline." };
+    }
 
-  const now = new Date().toISOString();
-  const sourceId = crypto.randomUUID();
-  const sourceType = inferSourceType(file.name, file.type);
-  const chunkSize = parseBoundedInteger(String(formData.get("chunkSize") ?? ""), 1200, 300, 4000);
-  const overlap = parseBoundedInteger(String(formData.get("overlap") ?? ""), 120, 0, Math.floor(chunkSize / 2));
-  const title = String(formData.get("title") ?? "").trim() || file.name.replace(/\.[^.]+$/, "");
-  const source: SourceDocument = {
-    id: sourceId,
-    projectId,
-    title,
-    authors: String(formData.get("authors") ?? "").trim(),
-    year: String(formData.get("year") ?? "").trim(),
-    doi: String(formData.get("doi") ?? "").trim(),
-    url: String(formData.get("url") ?? "").trim(),
-    venue: String(formData.get("venue") ?? "").trim(),
-    sourceType,
-    verificationStatus: "Needs Review",
-    authorVerified: false,
-    notes: String(formData.get("notes") ?? "").trim(),
-    fileName: file.name,
-    fileMimeType: file.type || "application/octet-stream",
-    fileSize: file.size,
-    ingestionStatus: "Registered",
-    chunkCount: 0,
-    createdAt: now,
-    updatedAt: now
-  };
+    if (isDocxFile(file.name, file.type)) {
+      return { ok: false, mode: "mock", message: docxNotConfiguredMessage };
+    }
+
+    if (isUnsupportedUpload(file.name, file.type)) {
+      return { ok: false, mode: "mock", message: unsupportedFileMessage };
+    }
+
+    const now = new Date().toISOString();
+    const sourceId = crypto.randomUUID();
+    const sourceType = inferSourceType(file.name, file.type);
+    const chunkSize = parseBoundedInteger(String(formData.get("chunkSize") ?? ""), 1200, 300, 4000);
+    const overlap = parseBoundedInteger(String(formData.get("overlap") ?? ""), 120, 0, Math.floor(chunkSize / 2));
+    const title = String(formData.get("title") ?? "").trim() || file.name.replace(/\.[^.]+$/, "");
+    const source: SourceDocument = {
+      id: sourceId,
+      projectId,
+      title,
+      authors: String(formData.get("authors") ?? "").trim(),
+      year: String(formData.get("year") ?? "").trim(),
+      doi: String(formData.get("doi") ?? "").trim(),
+      url: String(formData.get("url") ?? "").trim(),
+      venue: String(formData.get("venue") ?? "").trim(),
+      sourceType,
+      verificationStatus: "Needs Review",
+      authorVerified: false,
+      notes: String(formData.get("notes") ?? "").trim(),
+      fileName: file.name,
+      fileMimeType: file.type || "application/octet-stream",
+      fileSize: file.size,
+      ingestionStatus: "Registered",
+      chunkCount: 0,
+      createdAt: now,
+      updatedAt: now
+    };
 
   const textExtraction = new MvpTextExtractionService();
   const metadataExtraction = new MvpMetadataExtractionService();
@@ -550,11 +670,156 @@ export async function ingestSourceFileAction(projectId: string, formData: FormDa
   await appendAuditLog(projectId, "source ingested", `${file.name} registered${insertedChunks.length > 0 ? ` and chunked into ${insertedChunks.length} chunks` : "; extraction needs review"}.`, userId);
   revalidatePath(`/projects/${projectId}`);
 
+    return {
+      ok: true,
+      mode: "supabase",
+      data: { source: mapSourceDocument(insertedSource), chunks: insertedChunks },
+      message: insertedChunks.length > 0 ? `Uploaded and chunked ${file.name} into ${insertedChunks.length} chunks.` : extracted.message
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown ingestion error";
+    return {
+      ok: false,
+      mode: "mock",
+      message: `Source ingestion failed safely: ${message}. No research content was generated or submitted.`
+    };
+  }
+}
+
+function createManuscriptUploadSource(projectId: string, file: File, now: string): SourceDocument {
   return {
-    ok: true,
+    id: crypto.randomUUID(),
+    projectId,
+    title: file.name.replace(/\.[^.]+$/, "") || file.name,
+    authors: "",
+    year: "",
+    doi: "",
+    url: "",
+    venue: "",
+    sourceType: "Manuscript Upload",
+    verificationStatus: "Needs Review",
+    authorVerified: false,
+    notes: "Manuscript upload for deterministic section extraction. Extracted sections require author review.",
+    fileName: file.name,
+    fileMimeType: file.type || "application/octet-stream",
+    fileSize: file.size,
+    ingestionStatus: "Registered",
+    chunkCount: 0,
+    createdAt: now,
+    updatedAt: now
+  };
+}
+
+async function persistManuscriptUpload(input: ManuscriptUploadPersistenceInput): Promise<{ mode: PersistenceMode; result: ManuscriptIntakeResult; message: string }> {
+  const { supabase, userId, message } = await requireSupabaseUser();
+  if (!supabase || !userId) {
+    return { mode: "mock", result: input.result, message: `${input.result.message} ${message}`.trim() };
+  }
+
+  let source = input.source;
+  let storagePath: string | undefined;
+
+  if (source && input.file) {
+    storagePath = `${userId}/${input.projectId}/manuscript-intake/${source.id}/${sanitizeFileName(input.file.name)}`;
+    const upload = await supabase.storage.from("source-documents").upload(storagePath, input.file, {
+      contentType: input.file.type || "application/octet-stream",
+      upsert: false
+    });
+
+    if (upload.error) {
+      await appendAuditLog(input.projectId, "manuscript upload failed", `Storage upload failed for ${input.file.name}: ${upload.error.message}`, userId);
+      return {
+        mode: "supabase",
+        result: input.result,
+        message: `Manuscript upload failed safely: ${upload.error.message}. Paste text or upload TXT/Markdown for now.`
+      };
+    }
+
+    source = { ...source, userId, storagePath, ingestionStatus: input.result.status === "Extracted" ? "Extracted" : "Needs Review", updatedAt: new Date().toISOString() };
+    await supabase.from("source_documents").upsert({
+      id: source.id,
+      user_id: userId,
+      project_id: input.projectId,
+      title: source.title,
+      authors: source.authors,
+      year: source.year,
+      doi: source.doi,
+      url: source.url,
+      venue: source.venue,
+      source_type: source.sourceType,
+      verification_status: source.verificationStatus,
+      author_verified: source.authorVerified,
+      notes: source.notes,
+      storage_path: storagePath,
+      file_name: source.fileName ?? null,
+      file_mime_type: source.fileMimeType ?? null,
+      file_size: source.fileSize ?? null,
+      ingestion_status: source.ingestionStatus,
+      chunk_count: 0,
+      last_ingested_at: input.result.status === "Extracted" ? new Date().toISOString() : null,
+      metadata: {
+        manuscript_intake: true,
+        extraction_status: input.result.status,
+        extraction_format: input.result.format
+      },
+      created_at: source.createdAt,
+      updated_at: source.updatedAt
+    }, { onConflict: "id" });
+  }
+
+  const uploadInsert = await supabase.from("manuscript_uploads").insert({
+    id: input.result.id,
+    user_id: userId,
+    project_id: input.projectId,
+    source_document_id: source?.id ?? null,
+    method: input.result.method,
+    file_format: input.result.format,
+    file_name: input.file?.name ?? null,
+    file_mime_type: input.file?.type || null,
+    file_size: input.file?.size ?? null,
+    storage_path: storagePath ?? null,
+    extraction_status: input.result.status,
+    extraction_message: input.result.message,
+    warnings: input.result.warnings,
+    metadata: {
+      section_count: input.result.detectedSections.length,
+      has_raw_text: Boolean(input.rawText)
+    }
+  });
+
+  if (uploadInsert.error) {
+    await appendAuditLog(input.projectId, "manuscript intake persistence failed", uploadInsert.error.message, userId);
+  }
+
+  if (input.result.rawReferenceBlock) {
+    await supabase.from("raw_reference_blocks").insert({
+      id: input.result.rawReferenceBlock.id,
+      user_id: userId,
+      project_id: input.projectId,
+      manuscript_upload_id: input.result.id,
+      raw_text: input.result.rawReferenceBlock.rawText,
+      parser_status: input.result.rawReferenceBlock.parserStatus,
+      metadata: {
+        prepared_for_future_doi_lookup: true
+      }
+    });
+  }
+
+  await appendAuditLog(
+    input.projectId,
+    input.file ? "manuscript uploaded" : "manuscript pasted",
+    input.result.status === "Extracted"
+      ? `${input.result.detectedSections.length} manuscript section(s) extracted for author review.`
+      : input.result.message,
+    userId
+  );
+
+  revalidatePath(`/projects/${input.projectId}`);
+
+  return {
     mode: "supabase",
-    data: { source: mapSourceDocument(insertedSource), chunks: insertedChunks },
-    message: insertedChunks.length > 0 ? `Uploaded and chunked ${file.name} into ${insertedChunks.length} chunks.` : extracted.message
+    result: { ...input.result, sourceDocument: source },
+    message: input.result.message
   };
 }
 
@@ -624,9 +889,10 @@ export async function runRetrievalQueryAction(
   };
 }
 
-export async function runJournalComplianceReviewAction(projectId: string, profileId: string, sections: ManuscriptSection[], aiDisclosure?: AiUseDisclosureRecord): Promise<PersistenceActionResult<JournalComplianceReview>> {
-  const profile = journalProfiles.find((item) => item.id === profileId) ?? journalProfiles[2];
-  const result = runJournalComplianceAgent({ projectId, profile, sections, aiDisclosure });
+export async function runJournalComplianceReviewAction(projectId: string, profileId: string, sections: ManuscriptSection[], aiDisclosure?: AiUseDisclosureRecord, journalRecord?: JournalMetadataRecord): Promise<PersistenceActionResult<JournalComplianceReview>> {
+  const record = journalRecord ?? getJournalRecord(profileId.replace(/^journal-db-/, ""));
+  const profile = record ? journalRecordToProfile(record) : journalProfiles.find((item) => item.id === profileId) ?? journalProfiles[2];
+  const result = runJournalComplianceAgent({ projectId, profile, journalRecord: record, sections, aiDisclosure });
   if (!result.data) {
     return { ok: false, mode: "mock", message: result.message };
   }
@@ -644,11 +910,19 @@ export async function runJournalComplianceReviewAction(projectId: string, profil
       user_id: userId,
       project_id: projectId,
       journal_profile_key: profile.id,
-      journal_profile_name: profile.name,
+      journal_profile_name: record?.name ?? profile.name,
       status: review.status,
       summary: review.summary,
       issue_count: review.issueCount,
-      metadata: { publisher_style: profile.publisherStyle, ai_disclosure_status: aiDisclosure?.status ?? "Not Run" }
+      metadata: {
+        publisher_style: profile.publisherStyle,
+        ai_disclosure_status: aiDisclosure?.status ?? "Not Run",
+        selected_journal_id: record?.id ?? null,
+        selected_journal_name: record?.name ?? null,
+        verification_status: record?.verificationStatus ?? null,
+        last_verified_date: record?.lastVerifiedDate ?? null,
+        needs_author_confirmation: record?.needsAuthorConfirmation ?? true
+      }
     })
     .select("*")
     .single();
@@ -670,7 +944,12 @@ export async function runJournalComplianceReviewAction(projectId: string, profil
     recommended_action: issue.recommendedAction,
     profile_source: issue.profileSource,
     resolved: issue.resolved,
-    metadata: {}
+    metadata: {
+      source_url: issue.sourceUrl ?? null,
+      last_checked_date: issue.lastCheckedDate ?? null,
+      verification_status: issue.verificationStatus ?? null,
+      needs_author_confirmation: true
+    }
   }));
 
   const { data: insertedIssues, error: issueError } = await supabase

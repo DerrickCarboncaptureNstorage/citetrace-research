@@ -6,9 +6,12 @@ export type ClaimType = "Direct evidence" | "Inference" | "Background" | "Author
 export type IssueSeverity = "Critical" | "High" | "Medium" | "Low";
 export type IntegrityCategory = "Evidence" | "Citation" | "Journal Compliance" | "Responsible AI" | "Manuscript Completeness" | "Auditability" | "Author Review";
 export type ComplianceStatus = "Complete" | "Missing" | "Needs Review" | "Not Applicable";
+export type JournalVerificationStatus = "Verified" | "Needs Author Confirmation" | "Outdated" | "Unknown";
+export type JournalConfidenceLevel = "High" | "Medium" | "Low";
+export type JournalRequirementApplicability = "Required" | "Recommended" | "Varies by Journal" | "Not Required" | "Unknown";
 export type RetrievalSource = "RAG" | "Uploaded PDF" | "Dataset" | "Manual";
 export type EvidenceProposalStatus = "Draft" | "Accepted" | "Rejected";
-export type SourceType = "PDF" | "Dataset" | "Notes" | "Web" | "DOI" | "Manual";
+export type SourceType = "PDF" | "Dataset" | "Notes" | "Web" | "DOI" | "Manual" | "Manuscript Upload";
 export type SourceVerificationStatus = "Unverified" | "Needs Review" | "Verified" | "Rejected";
 export type SourceIngestionStatus = "Registered" | "Uploaded" | "Extracted" | "Chunked" | "Failed" | "Needs Review";
 export type RagRunStatus = "Not configured" | "Queued" | "Running" | "Completed" | "Failed";
@@ -133,10 +136,99 @@ export type ManuscriptProject = {
   abstractOrIdea: string;
   targetJournal: string;
   journalProfileId: string;
+  selectedJournalId?: string;
   keywords: string[];
   status: ProjectStatus;
   createdAt: string;
   updatedAt: string;
+};
+
+export type PublisherRecord = {
+  id: string;
+  name: string;
+  websiteUrl: string;
+  notes: string;
+  verificationStatus: JournalVerificationStatus;
+  confidenceLevel: JournalConfidenceLevel;
+  lastVerifiedDate: string;
+};
+
+export type JournalArticleTypeRecord = {
+  id: string;
+  journalId: string;
+  name: string;
+  notes: string;
+  sourceUrl: string;
+  lastCheckedDate: string;
+  verificationStatus: JournalVerificationStatus;
+};
+
+export type JournalRequirementRecord = {
+  id: string;
+  journalId: string;
+  requirementKey: string;
+  requirementName: string;
+  applicability: JournalRequirementApplicability;
+  details: string;
+  sourceUrl: string;
+  lastCheckedDate: string;
+  verificationStatus: JournalVerificationStatus;
+  confidenceLevel: JournalConfidenceLevel;
+};
+
+export type JournalAiPolicyRecord = {
+  id: string;
+  journalId: string;
+  policyUrl: string;
+  policySummary: string;
+  disclosureRequired: JournalRequirementApplicability;
+  lastCheckedDate: string;
+  verificationStatus: JournalVerificationStatus;
+  confidenceLevel: JournalConfidenceLevel;
+};
+
+export type JournalGuidelineSourceRecord = {
+  id: string;
+  journalId: string;
+  sourceType: "Author Guidelines" | "AI Policy" | "Ethics Policy" | "Data Policy" | "Publisher Policy";
+  title: string;
+  url: string;
+  lastCheckedDate: string;
+  verificationStatus: JournalVerificationStatus;
+  notes: string;
+};
+
+export type JournalVerificationLogRecord = {
+  id: string;
+  journalId: string;
+  checkedAt: string;
+  checkedBy: string;
+  status: JournalVerificationStatus;
+  sourceUrl: string;
+  notes: string;
+};
+
+export type JournalMetadataRecord = {
+  id: string;
+  name: string;
+  publisherId: string;
+  publisherName: string;
+  issn?: string;
+  eissn?: string;
+  discipline: string;
+  category: string;
+  authorGuidelinesUrl: string;
+  aiPolicyUrl: string;
+  articleTypes: JournalArticleTypeRecord[];
+  requirements: JournalRequirementRecord[];
+  aiPolicy: JournalAiPolicyRecord;
+  guidelineSources: JournalGuidelineSourceRecord[];
+  verificationLogs: JournalVerificationLogRecord[];
+  referenceStyleNote: string;
+  lastVerifiedDate: string;
+  verificationStatus: JournalVerificationStatus;
+  confidenceLevel: JournalConfidenceLevel;
+  needsAuthorConfirmation: boolean;
 };
 
 export type ChecklistItem = {
@@ -208,6 +300,46 @@ export type ManuscriptSection = {
   lastUpdated: string;
 };
 
+export type ManuscriptIntakeMethod = "Upload" | "Paste" | "Manual section";
+export type ManuscriptIntakeFormat = "TXT" | "Markdown" | "DOCX" | "PDF" | "Pasted text" | "Manual section" | "Unsupported";
+export type ManuscriptExtractionStatus = "Extracted" | "Needs Review" | "Not configured" | "Failed";
+
+export type DetectedManuscriptSection = {
+  id: string;
+  projectId: string;
+  originalName: string;
+  name: string;
+  text: string;
+  status: "Pending Review" | "Accepted" | "Rejected";
+  authorReviewStatus: ReviewStatus;
+  confidence: "High" | "Medium" | "Low";
+  source: ManuscriptIntakeMethod;
+  notes: string;
+};
+
+export type RawReferenceBlock = {
+  id: string;
+  projectId: string;
+  uploadId?: string;
+  rawText: string;
+  parserStatus: "Detected" | "Not Detected" | "Needs Review";
+  createdAt: string;
+};
+
+export type ManuscriptIntakeResult = {
+  id: string;
+  projectId: string;
+  sourceDocument?: SourceDocument;
+  method: ManuscriptIntakeMethod;
+  format: ManuscriptIntakeFormat;
+  status: ManuscriptExtractionStatus;
+  message: string;
+  detectedSections: DetectedManuscriptSection[];
+  rawReferenceBlock?: RawReferenceBlock;
+  warnings: string[];
+  createdAt: string;
+};
+
 export type IntegrityIssue = {
   id: string;
   severity: IssueSeverity;
@@ -259,6 +391,9 @@ export type JournalComplianceIssue = {
   explanation: string;
   recommendedAction: string;
   profileSource: string;
+  sourceUrl?: string;
+  lastCheckedDate?: string;
+  verificationStatus?: JournalVerificationStatus;
   resolved: boolean;
   createdAt: string;
   updatedAt: string;

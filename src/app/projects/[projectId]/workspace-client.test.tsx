@@ -6,6 +6,7 @@ import { initialEvidenceItems, initialManuscriptSections, mockAuditEvents, mockP
 
 vi.mock("@/modules/persistence/actions", () => ({
   appendAuditLogAction: vi.fn(),
+  extractManuscriptIntakeAction: vi.fn(),
   generateEmbeddingsForProjectAction: vi.fn(),
   generateEmbeddingsForSourceAction: vi.fn(),
   generateEvidencePassportAction: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock("@/modules/persistence/actions", () => ({
   saveDraftAgentOutputAction: vi.fn(),
   saveEvidenceItemsAction: vi.fn(),
   saveManuscriptSectionsAction: vi.fn(),
+  saveProjectJournalSelectionAction: vi.fn(),
   saveSourceDocumentsAction: vi.fn(),
   updateComplianceIssueStatusAction: vi.fn()
 }));
@@ -44,11 +46,13 @@ const emptyRagPipelineStatus: RagPipelineStatus = {
 
 const tabNames = [
   "Overview",
+  "Manuscript Intake",
   "Source Library",
   "RAG Pipeline",
   "Evidence Agent",
   "Drafting Agent",
   "AI Disclosure",
+  "Journal Finder",
   "Journal Compliance",
   "Journal Checklist",
   "Evidence Matrix",
