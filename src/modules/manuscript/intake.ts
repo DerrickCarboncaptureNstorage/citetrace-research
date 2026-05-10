@@ -1,4 +1,4 @@
-import type { DetectedManuscriptSection, ManuscriptIntakeFormat, ManuscriptIntakeMethod, ManuscriptIntakeResult, RawReferenceBlock, SourceDocument } from "@/modules/core/types";
+import type { DetectedManuscriptSection, DocumentExtractionResult, ManuscriptIntakeFormat, ManuscriptIntakeMethod, ManuscriptIntakeResult, RawReferenceBlock, SourceDocument } from "@/modules/core/types";
 
 export const manuscriptExtractionNotConfiguredMessage = "DOCX/PDF extraction is not configured yet. Paste text or upload TXT/Markdown for now.";
 
@@ -10,6 +10,7 @@ type ParseInput = {
   sourceDocument?: SourceDocument;
   articleType?: string;
   researchField?: string;
+  documentExtraction?: DocumentExtractionResult;
 };
 
 type HeadingMatch = {
@@ -197,7 +198,9 @@ export function parseManuscriptText(input: ParseInput): ManuscriptIntakeResult {
   }
 
   const lines = text.split("\n");
-  const headingMatches = findSectionHeadings(lines);
+  const headingMatches = input.documentExtraction?.detectedHeadings.length
+    ? headingMatchesFromDocumentExtraction(input.documentExtraction, lines)
+    : findSectionHeadings(lines);
   let detectedSections = headingMatches.length > 0
     ? extractHeadingSections(input, lines, headingMatches)
     : extractUnstructuredSections(input, text, lines, warnings);
@@ -240,6 +243,7 @@ export function parseManuscriptText(input: ParseInput): ManuscriptIntakeResult {
     rawReferenceBlock,
     confidenceSummary,
     citationMetadata,
+    documentExtraction: input.documentExtraction,
     extractionMode: "deterministic_smart",
     expectedMissingSections,
     warnings,
@@ -260,10 +264,41 @@ export function createNotConfiguredIntakeResult(projectId: string, format: Manus
     detectedSections: [],
     confidenceSummary: emptyConfidenceSummary(),
     citationMetadata: emptyCitationMetadata(),
+    documentExtraction: undefined,
     extractionMode: "deterministic_smart",
     warnings: [manuscriptExtractionNotConfiguredMessage],
     createdAt: now
   };
+}
+
+function headingMatchesFromDocumentExtraction(extraction: DocumentExtractionResult, lines: string[]): HeadingMatch[] {
+  const matches: HeadingMatch[] = [];
+  let searchFrom = 0;
+  for (const heading of extraction.detectedHeadings) {
+    const lineIndex = findLineIndex(lines, heading.text, searchFrom);
+    if (lineIndex < 0) continue;
+    const known = matchKnownHeading(cleanHeading(heading.text));
+    matches.push({
+      lineIndex,
+      originalHeading: heading.text,
+      normalizedSectionType: known?.canonical ?? "Custom Section",
+      displayName: heading.text,
+      confidence: known ? "High" : "Medium",
+      extractionBasis: known ? `Heading block from ${extraction.extractionMethod} matched ${known.canonical}.` : `Heading block from ${extraction.extractionMethod} preserved as a custom section.`
+    });
+    searchFrom = lineIndex + 1;
+  }
+  return removeDuplicateAdjacentHeadings(matches);
+}
+
+function findLineIndex(lines: string[], needle: string, start: number) {
+  const normalizedNeedle = normalizeHeading(needle);
+  for (let index = start; index < lines.length; index += 1) {
+    if (normalizeHeading(cleanHeading(lines[index] ?? "")) === normalizedNeedle || normalizeHeading(lines[index] ?? "") === normalizedNeedle) {
+      return index;
+    }
+  }
+  return -1;
 }
 
 export function detectedSectionToManuscriptSection(section: DetectedManuscriptSection) {

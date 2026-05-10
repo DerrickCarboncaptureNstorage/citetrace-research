@@ -304,6 +304,27 @@ export type ManuscriptIntakeMethod = "Upload" | "Paste" | "Manual section";
 export type ManuscriptIntakeFormat = "TXT" | "Markdown" | "DOCX" | "PDF" | "Pasted text" | "Manual section" | "Unsupported";
 export type ManuscriptExtractionStatus = "Extracted" | "Needs Review" | "Not configured" | "Failed";
 export type ManuscriptSectionDetectionStatus = "Pending Review" | "Accepted" | "Rejected" | "Missing / Needs Author Review";
+export type DocumentExtractionStatus = "Extracted" | "Needs Review" | "Unsupported" | "Failed Safely" | "No Selectable Text";
+
+export type ExtractedDocumentBlock = {
+  index: number;
+  text: string;
+  blockType: "heading" | "paragraph" | "table" | "page_break";
+  headingLevel?: number;
+};
+
+export type DocumentExtractionResult = {
+  fileName: string;
+  fileType: ManuscriptIntakeFormat | "DOC";
+  extractionStatus: DocumentExtractionStatus;
+  extractionMethod: "plain_text" | "markdown" | "docx_xml" | "pdf_selectable_text" | "unsupported" | "failed_safely";
+  extractedText: string;
+  extractedBlocks: ExtractedDocumentBlock[];
+  detectedHeadings: Array<{ text: string; level?: number; index: number }>;
+  warnings: string[];
+  confidence: "High" | "Medium" | "Low";
+  errorMessage?: string;
+};
 
 export type DetectedManuscriptSection = {
   id: string;
@@ -351,6 +372,7 @@ export type ManuscriptIntakeResult = {
     examples: string[];
     status: "Needs verification";
   };
+  documentExtraction?: DocumentExtractionResult;
   extractionMode?: "deterministic_smart";
   expectedMissingSections?: DetectedManuscriptSection[];
   warnings: string[];

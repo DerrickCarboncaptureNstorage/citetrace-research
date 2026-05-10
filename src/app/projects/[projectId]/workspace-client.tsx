@@ -1000,6 +1000,7 @@ function ManuscriptIntakePanel({
   const [manualText, setManualText] = useState("");
   const [sectionFilter, setSectionFilter] = useState("All");
   const [selectedSectionIds, setSelectedSectionIds] = useState<string[]>([]);
+  const [selectedUpload, setSelectedUpload] = useState<{ name: string; type: string; support: string; warning?: string } | null>(null);
   const visibleSections = detectedSections.filter((section) => {
     if (sectionFilter === "All") return true;
     if (sectionFilter === "Custom sections") return section.normalizedSectionType === "Custom Section";
@@ -1046,6 +1047,13 @@ function ManuscriptIntakePanel({
         onAudit("extraction failed", safeMessage);
       }
     });
+  };
+
+  const clearFailedUpload = () => {
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    setSelectedUpload(null);
+    setIntakeError(null);
+    setStatusMessage("Failed upload cleared. Paste extracted text manually or choose another file.");
   };
 
   const updateSection = (id: string, patch: Partial<DetectedManuscriptSection>) => {
@@ -1190,12 +1198,31 @@ function ManuscriptIntakePanel({
           </div>
         </CardHeader>
         <CardBody>
+          <div className="mb-4 grid gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700 sm:grid-cols-4">
+            <div><strong className="text-ink">DOCX:</strong> supported</div>
+            <div><strong className="text-ink">TXT/Markdown:</strong> supported</div>
+            <div><strong className="text-ink">PDF:</strong> selectable text only</div>
+            <div><strong className="text-ink">DOC/scanned PDF:</strong> unsupported</div>
+          </div>
           <div className="grid gap-4 lg:grid-cols-[0.85fr_1.15fr]">
             <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4">
               <FileUp className="h-6 w-6 text-mineral" />
               <h3 className="mt-3 font-semibold text-ink">DOCX, PDF, TXT, or Markdown</h3>
-              <p className="mt-1 text-sm leading-6 text-slate-600">DOCX/PDF files can be registered, but extraction is not configured yet. ScholaSeal will not fake extracted text.</p>
-              <input ref={fileInputRef} className="mt-4 block w-full text-sm text-slate-700 file:mr-4 file:rounded-md file:border-0 file:bg-ink file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white" type="file" accept=".docx,.pdf,.txt,.md,.markdown,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+              <p className="mt-1 text-sm leading-6 text-slate-600">DOCX, TXT, Markdown, and selectable PDF text are extracted server-side. DOC and scanned/image-only PDFs fail safely. ScholaSeal will not fake extracted text.</p>
+              <input
+                ref={fileInputRef}
+                className="mt-4 block w-full text-sm text-slate-700 file:mr-4 file:rounded-md file:border-0 file:bg-ink file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white"
+                type="file"
+                accept=".docx,.pdf,.txt,.md,.markdown,.doc,text/plain,text/markdown,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                onChange={(event) => setSelectedUpload(describeManuscriptUpload(event.target.files?.[0]))}
+              />
+              {selectedUpload ? (
+                <div className="mt-3 rounded-md border border-slate-200 bg-white p-3 text-sm text-slate-700">
+                  <div><strong className="text-ink">Selected:</strong> {selectedUpload.name}</div>
+                  <div><strong className="text-ink">Support:</strong> {selectedUpload.support}</div>
+                  {selectedUpload.warning ? <div className="mt-1 text-amber-700">{selectedUpload.warning}</div> : null}
+                </div>
+              ) : null}
             </div>
             <Field label="Paste full manuscript text">
               <textarea className={inputClass} rows={9} value={pastedText} onChange={(event) => setPastedText(event.target.value)} placeholder="Paste title, abstract, sections, references, and declarations. Extracted sections will be marked Needs Review." />
@@ -1203,10 +1230,15 @@ function ManuscriptIntakePanel({
           </div>
           <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm text-slate-600">Guided by article type: {project.articleType}; field profile: {project.researchField}.</p>
-            <Button type="button" onClick={runExtraction} disabled={isPending} className="w-full sm:w-auto">
+            <div className="flex flex-col gap-2 sm:flex-row">
+            <Button type="button" onClick={runExtraction} disabled={isPending || (!selectedUpload && !pastedText.trim())} className="w-full sm:w-auto">
               <FileText className="h-4 w-4" />
               {isPending ? "Extracting..." : "Extract sections"}
             </Button>
+            <Button type="button" variant="secondary" onClick={clearFailedUpload} className="w-full sm:w-auto">
+              Clear failed upload
+            </Button>
+            </div>
           </div>
         </CardBody>
       </Card>
@@ -1252,11 +1284,14 @@ function ManuscriptIntakePanel({
               <div><strong className="text-ink">Status:</strong> {intakeResult.status}</div>
               <div><strong className="text-ink">Format:</strong> {intakeResult.format}</div>
               <div><strong className="text-ink">Sections:</strong> {detectedSections.length}</div>
+              {intakeResult.documentExtraction ? <div className="sm:col-span-3"><strong className="text-ink">File extraction:</strong> {intakeResult.documentExtraction.extractionStatus} via {intakeResult.documentExtraction.extractionMethod}</div> : null}
               <div><strong className="text-ink">High:</strong> {intakeResult.confidenceSummary?.High ?? 0}</div>
               <div><strong className="text-ink">Medium:</strong> {intakeResult.confidenceSummary?.Medium ?? 0}</div>
               <div><strong className="text-ink">Low:</strong> {intakeResult.confidenceSummary?.Low ?? 0}</div>
               <div className="sm:col-span-3"><strong className="text-ink">Citations:</strong> {intakeResult.citationMetadata?.inTextCitationCount ?? 0} pattern(s) detected as metadata only; needs verification.</div>
               {intakeResult.rawReferenceBlock ? <div className="sm:col-span-3"><strong className="text-ink">References:</strong> Raw reference block detected for future DOI lookup.</div> : null}
+              {intakeResult.documentExtraction?.detectedHeadings.length ? <div className="sm:col-span-3"><strong className="text-ink">Detected headings:</strong> {intakeResult.documentExtraction.detectedHeadings.map((heading) => heading.text).join(", ")}</div> : null}
+              {intakeResult.documentExtraction?.extractedText ? <div className="sm:col-span-3"><strong className="text-ink">Extracted text preview:</strong> {intakeResult.documentExtraction.extractedText.slice(0, 500)}{intakeResult.documentExtraction.extractedText.length > 500 ? "..." : ""}</div> : null}
               {intakeResult.expectedMissingSections?.length ? <div className="sm:col-span-3"><strong className="text-ink">Missing expected sections:</strong> {intakeResult.expectedMissingSections.map((section) => section.name).join(", ")}</div> : null}
               {intakeResult.warnings.map((warning) => <div key={warning} className="sm:col-span-3"><strong className="text-ink">Warning:</strong> {warning}</div>)}
             </div>
@@ -1831,6 +1866,27 @@ function formatFileSize(size: number) {
 function isDocxUpload(file: File) {
   const name = file.name.toLowerCase();
   return name.endsWith(".docx") || name.endsWith(".doc") || file.type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+}
+
+function describeManuscriptUpload(file?: File | null) {
+  if (!file) return null;
+  const name = file.name.toLowerCase();
+  if (name.endsWith(".docx") || file.type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
+    return { name: file.name, type: file.type || "DOCX", support: "DOCX extraction supported", warning: "Extracts plain text and heading cues only; Word styling is not preserved." };
+  }
+  if (name.endsWith(".txt") || file.type.startsWith("text/plain")) {
+    return { name: file.name, type: file.type || "TXT", support: "TXT extraction supported" };
+  }
+  if (name.endsWith(".md") || name.endsWith(".markdown") || file.type.includes("markdown")) {
+    return { name: file.name, type: file.type || "Markdown", support: "Markdown extraction supported", warning: "Markdown headings are preserved as section cues." };
+  }
+  if (name.endsWith(".pdf") || file.type === "application/pdf") {
+    return { name: file.name, type: file.type || "PDF", support: "PDF selectable text extraction supported", warning: "Scanned/image-only PDFs are not OCR processed and may return no selectable text." };
+  }
+  if (name.endsWith(".doc") || file.type === "application/msword") {
+    return { name: file.name, type: file.type || "DOC", support: "Unsupported", warning: "Legacy DOC extraction is not supported. Upload DOCX/TXT/Markdown or paste extracted text manually." };
+  }
+  return { name: file.name, type: file.type || "Unknown", support: "Unsupported", warning: "Unsupported file type. Paste extracted text manually or upload DOCX/TXT/Markdown/PDF." };
 }
 
 function mergeAcceptedSections(existing: ManuscriptSection[], accepted: DetectedManuscriptSection[]) {

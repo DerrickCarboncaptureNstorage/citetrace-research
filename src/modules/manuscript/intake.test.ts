@@ -133,4 +133,37 @@ References
     expect(result.detectedSections).toEqual([]);
     expect(result.message).toBe(manuscriptExtractionNotConfiguredMessage);
   });
+
+  it("uses extracted document heading blocks as smart extraction cues", () => {
+    const result = parseManuscriptText({
+      projectId: "project-1",
+      text: "Abstract\n\nAuthor supplied abstract.\n\nMethods\n\nAuthor supplied methods.",
+      method: "Upload",
+      format: "DOCX",
+      articleType: "Research article",
+      documentExtraction: {
+        fileName: "draft.docx",
+        fileType: "DOCX",
+        extractionStatus: "Extracted",
+        extractionMethod: "docx_xml",
+        extractedText: "Abstract\n\nAuthor supplied abstract.\n\nMethods\n\nAuthor supplied methods.",
+        extractedBlocks: [
+          { index: 0, text: "Abstract", blockType: "heading", headingLevel: 1 },
+          { index: 1, text: "Author supplied abstract.", blockType: "paragraph" },
+          { index: 2, text: "Methods", blockType: "heading", headingLevel: 1 },
+          { index: 3, text: "Author supplied methods.", blockType: "paragraph" }
+        ],
+        detectedHeadings: [
+          { text: "Abstract", level: 1, index: 0 },
+          { text: "Methods", level: 1, index: 2 }
+        ],
+        warnings: [],
+        confidence: "Medium"
+      }
+    });
+
+    expect(result.documentExtraction?.extractionMethod).toBe("docx_xml");
+    expect(result.detectedSections.map((section) => section.normalizedSectionType)).toEqual(expect.arrayContaining(["Abstract", "Methods"]));
+    expect(result.detectedSections.every((section) => section.authorReviewStatus === "Needs Review")).toBe(true);
+  });
 });

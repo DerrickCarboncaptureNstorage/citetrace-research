@@ -19,6 +19,7 @@ import { runDataToClaimValidation } from "@/modules/data-validator/data-to-claim
 import { runContradictionReview } from "@/modules/contradictions/contradictory-evidence-finder";
 import { runJournalRejectionRiskMap } from "@/modules/rejection-risk/journal-rejection-risk";
 import { runDraftingAgent } from "@/modules/drafting/drafting-agent";
+import { extractDocumentFile, inferDocumentFileType, unsupportedDocMessage } from "@/modules/documents/extraction";
 import { createNotConfiguredIntakeResult, inferManuscriptFormat, parseManuscriptText } from "@/modules/manuscript/intake";
 import { MvpChunkingService, MvpMetadataExtractionService, MvpTextExtractionService, docxNotConfiguredMessage, inferSourceType, isDocxFile, isUnsupportedUpload, unsupportedFileMessage } from "@/modules/rag/ingestion";
 import { MockEmbeddingProvider, getDefaultEmbeddingProvider } from "@/modules/rag/embeddings";
@@ -438,15 +439,18 @@ export async function extractManuscriptIntakeAction(projectId: string, formData:
     const now = new Date().toISOString();
 
     if (file instanceof File && file.size > 0) {
-      const format = inferManuscriptFormat(file.name, file.type);
+      const fileType = inferDocumentFileType(file.name, file.type);
+      const format = fileType === "DOC" ? "Unsupported" : inferManuscriptFormat(file.name, file.type);
       const source = createManuscriptUploadSource(projectId, file, now);
       const articleType = String(formData.get("articleType") ?? "");
       const researchField = String(formData.get("researchField") ?? "");
 
-      if (format === "DOCX" || format === "PDF") {
-        const result = createNotConfiguredIntakeResult(projectId, format, { ...source, ingestionStatus: "Needs Review" });
+      if (fileType === "DOC") {
+        const result = createNotConfiguredIntakeResult(projectId, "Unsupported", { ...source, ingestionStatus: "Needs Review" });
+        result.message = unsupportedDocMessage;
+        result.warnings = [unsupportedDocMessage];
         const persisted = await persistManuscriptUpload({ projectId, result, file, source: result.sourceDocument });
-        return { ok: true, mode: persisted.mode, data: persisted.result, message: persisted.message };
+        return { ok: false, mode: persisted.mode, data: persisted.result, message: persisted.message };
       }
 
       if (format === "Unsupported") {
@@ -457,17 +461,28 @@ export async function extractManuscriptIntakeAction(projectId: string, formData:
         };
       }
 
-      const text = await file.text();
+      const extraction = await extractDocumentFile(file);
+      if (extraction.extractionStatus === "Unsupported" || extraction.extractionStatus === "Failed Safely" || extraction.extractionStatus === "No Selectable Text") {
+        const result = createNotConfiguredIntakeResult(projectId, format, { ...source, ingestionStatus: extraction.extractionStatus === "No Selectable Text" ? "Needs Review" : "Failed" });
+        result.status = extraction.extractionStatus === "No Selectable Text" ? "Needs Review" : "Failed";
+        result.message = extraction.errorMessage ?? extraction.warnings[0] ?? "Document extraction failed safely.";
+        result.warnings = extraction.warnings;
+        result.documentExtraction = extraction;
+        const persisted = await persistManuscriptUpload({ projectId, result, file, source: result.sourceDocument });
+        return { ok: false, mode: persisted.mode, data: persisted.result, message: persisted.message };
+      }
+
       const parsed = parseManuscriptText({
         projectId,
-        text,
+        text: extraction.extractedText,
         method: "Upload",
         format,
         articleType,
         researchField,
-        sourceDocument: { ...source, ingestionStatus: "Extracted", lastIngestedAt: now }
+        documentExtraction: extraction,
+        sourceDocument: { ...source, ingestionStatus: extraction.extractionStatus === "Extracted" ? "Extracted" : "Needs Review", lastIngestedAt: now }
       });
-      const persisted = await persistManuscriptUpload({ projectId, result: parsed, file, source: parsed.sourceDocument, rawText: text });
+      const persisted = await persistManuscriptUpload({ projectId, result: parsed, file, source: parsed.sourceDocument, rawText: extraction.extractedText });
       return { ok: parsed.status === "Extracted", mode: persisted.mode, data: persisted.result, message: persisted.message };
     }
 
@@ -743,10 +758,14 @@ async function persistManuscriptUpload(input: ManuscriptUploadPersistenceInput):
 
     if (upload.error) {
       await appendAuditLog(input.projectId, "manuscript upload failed", `Storage upload failed for ${input.file.name}: ${upload.error.message}`, userId);
+      const blocked = /policy|row-level|rls|permission|forbidden|unauthorized/i.test(upload.error.message);
+      const safeMessage = blocked
+        ? "File upload was blocked by storage policy. Check Supabase Storage policies for source-documents."
+        : `Manuscript upload failed safely: ${upload.error.message}. Paste text or upload TXT/Markdown for now.`;
       return {
         mode: "supabase",
         result: input.result,
-        message: `Manuscript upload failed safely: ${upload.error.message}. Paste text or upload TXT/Markdown for now.`
+        message: safeMessage
       };
     }
 
