@@ -669,8 +669,8 @@ export function WorkspaceClient({
   const ActiveIcon = tabIcons[activeTab];
 
   return (
-    <div className="space-y-5">
-      <Notice title={persistenceMode === "supabase" ? "Supabase persistence" : "Demo fallback mode"} tone={persistenceMode === "supabase" ? "safety" : "info"} className="no-print mb-5">
+    <div className="space-y-4">
+      <Notice title={persistenceMode === "supabase" ? "Supabase persistence" : "Demo fallback mode"} tone={persistenceMode === "supabase" ? "safety" : "info"} className="no-print">
         {statusMessage ?? (persistenceMode === "supabase" ? "This workspace loaded from Supabase." : "Supabase is unavailable; changes are local to this MVP session.")}
       </Notice>
       <ProjectReadinessHeader
@@ -681,18 +681,18 @@ export function WorkspaceClient({
         reproducibilityStatus={reproducibilityReview?.status ?? "Needs Review"}
         exportStatus={exportPack ? "Ready for preview" : evidencePassport ? "Passport ready" : "Not started"}
       />
-      <div className="grid gap-5 xl:grid-cols-[280px_minmax(0,1fr)_280px]">
+      <div className="grid gap-4 xl:grid-cols-[264px_minmax(0,1fr)_264px]">
         <WorkspaceSidebar activeTab={activeTab} onSelect={setActiveTab} />
         <section className="min-w-0" aria-labelledby="workspace-module-title">
-          <div className="mb-4 rounded-lg border border-slate-200 bg-white p-5 shadow-panel">
+          <div className="mb-4 rounded-lg border border-slate-200 bg-white p-4 shadow-panel sm:p-5">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div className="flex gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-mineral/20 bg-cyan-50 text-mineral">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-mineral/20 bg-cyan-50 text-mineral">
                   {ActiveIcon ? <ActiveIcon className="h-5 w-5" /> : null}
                 </div>
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Workspace module</p>
-                  <h2 id="workspace-module-title" className="mt-1 text-2xl font-semibold text-ink">{activeTab}</h2>
+                  <h2 id="workspace-module-title" className="mt-1 text-xl font-semibold text-ink sm:text-2xl">{activeTab}</h2>
                   <p className="mt-1 text-sm leading-6 text-slate-600">{tabDescriptions[activeTab]}</p>
                 </div>
               </div>
@@ -755,19 +755,19 @@ function ProjectReadinessHeader({
   return (
     <Card className="no-print overflow-hidden">
       <CardBody>
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div>
             <Badge tone="info">Project readiness</Badge>
-            <h1 className="mt-3 text-2xl font-semibold text-ink sm:text-3xl">{project.title}</h1>
-            <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">
-              {project.researchField} · {project.articleType} · {project.targetJournal}
+            <h2 className="mt-2 text-xl font-semibold text-ink sm:text-2xl">Readiness snapshot</h2>
+            <p className="mt-1.5 max-w-3xl text-sm leading-6 text-slate-600">
+              {project.researchField} - {project.articleType} - {project.targetJournal}
             </p>
           </div>
           <Notice title="Author responsibility" tone="safety" className="lg:max-w-sm">
             Author verification required. ScholaSeal does not guarantee publication or peer-review acceptance.
           </Notice>
         </div>
-        <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
           <MetricCard label="Evidence coverage" value={`${evidenceCoverage}%`} detail="Verified, non-unsupported evidence rows." icon={ShieldCheck} tone={evidenceCoverage >= 80 ? "good" : evidenceCoverage >= 40 ? "warn" : "info"} />
           <MetricCard label="Claim risk" value={averageClaimRisk} detail="Average deterministic claim risk score." icon={Gauge} tone={averageClaimRisk >= 70 ? "danger" : averageClaimRisk >= 40 ? "warn" : "good"} />
           <MetricCard label="Compliance" value={complianceStatus} detail="Journal profile review status." icon={ClipboardCheck} tone={complianceStatus === "Complete" ? "good" : "warn"} />
@@ -781,15 +781,15 @@ function ProjectReadinessHeader({
 
 function WorkspaceSidebar({ activeTab, onSelect }: { activeTab: Tab; onSelect: (tab: Tab) => void }) {
   return (
-    <aside className="no-print xl:sticky xl:top-24 xl:self-start" aria-label="Workspace navigation">
+    <aside className="no-print xl:sticky xl:top-20 xl:self-start" aria-label="Workspace navigation">
       <div className="rounded-lg border border-slate-200 bg-white p-3 shadow-panel">
-        <div className="border-b border-slate-100 px-2 pb-3">
+        <div className="border-b border-slate-100 px-2 pb-2">
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Workspace modules</p>
-          <p className="mt-1 text-sm text-slate-600">Grouped for scalable review.</p>
+          <p className="mt-1 text-xs text-slate-600">Grouped for scalable review.</p>
         </div>
-        <nav className="mt-3 space-y-4">
+        <nav className="mt-3 flex gap-3 overflow-x-auto pb-1 xl:block xl:space-y-3 xl:overflow-visible xl:pb-0">
           {workspaceNavGroups.map((group) => (
-            <div key={group.label}>
+            <div key={group.label} className="min-w-[220px] shrink-0 xl:min-w-0">
               <p className="px-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{group.label}</p>
               <div className="mt-2 grid gap-1">
                 {group.tabs.map((tab) => {
@@ -803,7 +803,7 @@ function WorkspaceSidebar({ activeTab, onSelect }: { activeTab: Tab; onSelect: (
                       aria-current={isActive ? "page" : undefined}
                       onClick={() => onSelect(tab)}
                       className={cn(
-                        "flex min-h-10 w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mineral",
+                        "flex min-h-9 w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mineral",
                         isActive ? "bg-ink text-white shadow-sm" : "text-slate-600 hover:bg-slate-100 hover:text-ink"
                       )}
                     >
@@ -845,7 +845,7 @@ function WorkspaceReadinessRail({
   const sectionScore = sectionCount === 0 ? 0 : Math.round((approvedSections / sectionCount) * 100);
 
   return (
-    <aside className="no-print space-y-4 xl:sticky xl:top-24 xl:self-start" aria-label="Project readiness summary">
+    <aside className="no-print grid gap-4 md:grid-cols-2 xl:sticky xl:top-20 xl:block xl:space-y-4 xl:self-start" aria-label="Project readiness summary">
       <Card>
         <CardHeader>
           <h2 className="text-base font-semibold text-ink">Readiness summary</h2>

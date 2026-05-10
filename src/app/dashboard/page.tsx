@@ -25,7 +25,7 @@ export default async function DashboardPage() {
   return (
     <AppShell>
       <SafetyBanner />
-      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
+      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
         <PageHeader
           eyebrow="Manuscript command center"
           title="Research integrity dashboard"
@@ -38,18 +38,18 @@ export default async function DashboardPage() {
           )}
         />
 
-        <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <MetricCard label="Active projects" value={projects.length} detail="Manuscript workspaces available to open." icon={FolderOpen} tone="info" />
           <MetricCard label="Drafting" value={draftingCount} detail="Projects currently in manuscript drafting flow." icon={Gauge} tone="warn" />
           <MetricCard label="Planning" value={planningCount} detail="Projects still shaping evidence and structure." icon={CheckCircle2} tone="neutral" />
           <MetricCard label="Ready for review" value={readyForReviewCount} detail="Projects ready for author review workflow." icon={AlertTriangle} tone={readyForReviewCount > 0 ? "warn" : "good"} />
         </div>
 
-        <Notice title="MVP data state" tone={projectsResult.mode === "supabase" ? "safety" : "info"} className="mt-6">
+        <Notice title="MVP data state" tone={projectsResult.mode === "supabase" ? "safety" : "info"} className="mt-5">
           {projectsResult.mode === "supabase" ? "Projects are loading from Supabase with authenticated ownership where configured." : projectsResult.notice}
         </Notice>
 
-        <section className="mt-8">
+        <section className="mt-6">
           <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <h2 className="text-xl font-semibold text-ink">Project workspaces</h2>
@@ -65,7 +65,7 @@ export default async function DashboardPage() {
               action={<ButtonLink href="/dashboard/new">Create project</ButtonLink>}
             />
           ) : (
-            <div className="grid gap-5 md:grid-cols-2">
+            <div className="grid gap-4 md:grid-cols-2">
               {projects.map((project) => (
                 <Card key={project.id} className="transition hover:-translate-y-0.5 hover:border-mineral/40">
                   <CardHeader>
@@ -80,7 +80,7 @@ export default async function DashboardPage() {
                     </div>
                   </CardHeader>
                   <CardBody>
-                    <div className="grid gap-3 text-sm text-slate-700">
+                    <div className="grid gap-2.5 text-sm text-slate-700">
                       <div><span className="font-medium text-ink">Field:</span> {project.researchField}</div>
                       <div><span className="font-medium text-ink">Article type:</span> {project.articleType}</div>
                       <div><span className="font-medium text-ink">Target journal:</span> {project.targetJournal}</div>
@@ -90,7 +90,7 @@ export default async function DashboardPage() {
                         Updated {formatDate(project.updatedAt)}
                       </div>
                     </div>
-                    <div className="mt-5 flex flex-col gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="mt-4 flex flex-col gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
                       <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
                         <ShieldCheck className="h-4 w-4 text-mineral" />
                         Author verification required

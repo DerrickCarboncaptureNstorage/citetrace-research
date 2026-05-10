@@ -5,9 +5,9 @@ export function Card({ children, className }: { children: React.ReactNode; class
 }
 
 export function CardHeader({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={cn("border-b border-slate-100 bg-white/60 p-5 sm:p-6", className)}>{children}</div>;
+  return <div className={cn("border-b border-slate-100 bg-white/60 p-4 sm:p-5", className)}>{children}</div>;
 }
 
 export function CardBody({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={cn("p-5 sm:p-6", className)}>{children}</div>;
+  return <div className={cn("p-4 sm:p-5", className)}>{children}</div>;
 }

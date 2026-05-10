@@ -17,11 +17,11 @@ export function PageHeader({
   className?: string;
 }) {
   return (
-    <div className={cn("flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between", className)}>
+    <div className={cn("flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between", className)}>
       <div>
         {eyebrow ? <Badge tone="info">{eyebrow}</Badge> : null}
-        <h1 className="mt-3 text-3xl font-semibold tracking-normal text-ink sm:text-4xl">{title}</h1>
-        {description ? <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600 sm:text-base sm:leading-7">{description}</p> : null}
+        <h1 className="mt-2 text-3xl font-semibold tracking-normal text-ink sm:text-4xl">{title}</h1>
+        {description ? <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600 sm:text-base">{description}</p> : null}
       </div>
       {actions ? <div className="flex flex-col gap-2 sm:flex-row sm:items-center">{actions}</div> : null}
     </div>
@@ -45,7 +45,7 @@ export function SectionCard({
 }) {
   return (
     <Card className={cn("overflow-hidden", className)}>
-      <div className="border-b border-slate-100 p-5 sm:p-6">
+      <div className="border-b border-slate-100 p-4 sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex gap-3">
             {Icon ? (
@@ -88,15 +88,15 @@ export function MetricCard({
   }[tone];
 
   return (
-    <div className={cn("rounded-lg border p-4", toneClass)}>
+    <div className={cn("rounded-lg border p-3.5", toneClass)}>
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide opacity-75">{label}</p>
-          <p className="mt-2 text-2xl font-semibold text-ink">{value}</p>
+          <p className="mt-1.5 text-2xl font-semibold text-ink">{value}</p>
         </div>
         {Icon ? <Icon className="h-5 w-5 shrink-0 text-mineral" /> : null}
       </div>
-      {detail ? <p className="mt-2 text-xs leading-5 opacity-80">{detail}</p> : null}
+      {detail ? <p className="mt-1.5 text-xs leading-5 opacity-80">{detail}</p> : null}
     </div>
   );
 }
@@ -113,7 +113,7 @@ export function ScoreCard({
   tone?: "good" | "warn" | "danger" | "info";
 }) {
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-4">
+    <div className="rounded-lg border border-slate-200 bg-white p-3.5">
       <div className="flex items-center justify-between gap-4">
         <div>
           <p className="text-sm font-semibold text-ink">{label}</p>
@@ -144,7 +144,7 @@ export function RiskIssueCard({
   action?: string;
 }) {
   return (
-    <article className="rounded-lg border border-slate-200 bg-white p-4">
+    <article className="rounded-lg border border-slate-200 bg-white p-3.5">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <h3 className="font-semibold text-ink">{title}</h3>
         {severity}

@@ -25,13 +25,13 @@ export default async function ProjectWorkspacePage({ params }: { params: Promise
   return (
     <AppShell>
       <SafetyBanner />
-      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
+      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
         <PageHeader
           eyebrow="Project workspace"
           title={project.title}
           description="Evidence matrix, field-aware source workflows, journal checklist, manuscript sections, deterministic integrity checks, and audit trail for author-reviewed preparation."
         />
-        <div className="mt-8">
+        <div className="mt-5">
           <WorkspaceClient
             project={project}
             profile={profile}
