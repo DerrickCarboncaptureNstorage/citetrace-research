@@ -33,7 +33,7 @@ export function Notice({
   const { Icon, shell, icon } = toneMap[tone];
 
   return (
-    <div className={cn("rounded-lg border p-4", shell, className)}>
+    <div className={cn("rounded-lg border p-4 shadow-sm", shell, className)}>
       <div className="flex gap-3">
         <Icon className={cn("mt-0.5 h-5 w-5 shrink-0", icon)} />
         <div>

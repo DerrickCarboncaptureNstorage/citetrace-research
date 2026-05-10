@@ -13,7 +13,7 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div className={cn("rounded-lg border border-dashed border-slate-300 bg-slate-50 p-8 text-center", className)}>
+    <div className={cn("rounded-lg border border-dashed border-slate-300 bg-slate-50/80 p-8 text-center", className)}>
       <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-slate-200 bg-white text-mineral">
         <FileSearch className="h-5 w-5" />
       </div>

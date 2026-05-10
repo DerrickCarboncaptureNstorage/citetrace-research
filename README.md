@@ -357,6 +357,19 @@ Phase 20 adds a guarded Drafting Agent workflow:
 
 When no LLM drafting provider is configured, the Drafting Agent does not fake manuscript text. It returns a safe readiness/refusal output listing missing requirements and approved evidence available for future provider-backed drafting. ScholaSeal does not claim draft output is submission-ready.
 
+## Enterprise UI/UX Design System
+
+Phase 22 upgrades the ScholaSeal interface into a more scalable enterprise SaaS workspace:
+
+- grouped project workspace navigation for Project, Sources & Retrieval, Evidence & Claims, Compliance & Review, and Export & Assurance workflows
+- project-level readiness header for evidence coverage, claim risk, compliance status, reproducibility status, and export readiness
+- right-side readiness summary for sources, evidence rows, integrity issues, checklist gaps, AI disclosure, section approval, claim-risk mix, and Evidence Passport status
+- reusable UI primitives for brand mark, workspace visual placeholders, page headers, section cards, metric cards, score cards, action toolbars, notices, empty states, and risk issue cards
+- dashboard hierarchy improvements with project status metrics, clearer call to action, and stronger demo/Supabase state messaging
+- landing page sections for evidence traceability, journal compliance, Responsible AI, Evidence Passport/Export Pack readiness, all-discipline field profiles, and ScholaSeal differentiation
+
+This phase is UI/UX-only. It does not add research logic, call LLMs, generate manuscript text, or invent citations, sources, journal rules, datasets, or research content.
+
 ## Research Field Profiles
 
 ScholaSeal is designed for researchers across disciplines, including STEM, medicine, social sciences, humanities, business, engineering, environmental research, computer science, and earth sciences. CCUS, geoscience, and energy-transition projects remain useful examples, but the product is not limited to those domains.
@@ -379,7 +392,8 @@ Each profile defines expected evidence types, common manuscript risks, reproduci
 
 ```text
 src/app                     Next.js routes
-src/components              Reusable layout and UI components
+src/components              Reusable layout, brand, and UI components
+src/components/ui           Design-system primitives for cards, badges, notices, metrics, and enterprise shell elements
 src/lib                     Shared utilities and Supabase clients
 src/modules/agents          Future multi-agent skeleton
 src/modules/core            Shared product/domain types
@@ -410,7 +424,7 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Dashboard with Supabase-backed project loading and demo fallback
 - Validated new project form with research field profile selection and authenticated Supabase persistence
 - Journal profile templates for Elsevier-style, Springer Nature-style, and generic academic journals
-- Project workspace with Overview, Source Library, RAG Pipeline, Evidence Agent, Drafting Agent, AI Disclosure, Journal Compliance, Journal Checklist, Evidence Matrix, Data Validator, Contradictions, Manuscript Sections, Reproducibility, Integrity Review, Reviewer Risk, Rejection Risk, Evidence Passport, Export Pack, and Audit Log
+- Project workspace with grouped enterprise navigation across Overview, Manuscript Sections, Source Library, RAG Pipeline, Evidence Agent, Drafting Agent, AI Disclosure, Journal Compliance, Journal Checklist, Evidence Matrix, Data Validator, Contradictions, Reproducibility, Integrity Review, Reviewer Risk, Rejection Risk, Evidence Passport, Export Pack, and Audit Log
 - Editable evidence matrix with authenticated Supabase save action and local fallback when env vars are absent
 - Editable section-based manuscript editor with authenticated Supabase save action and local fallback when env vars are absent
 - Source Library tab with manual source metadata, real text/CSV/Markdown ingestion, PDF registration boundary, and chunk viewer

@@ -1,19 +1,42 @@
-import { ArrowRight, CheckCircle2, Database, FileCheck2, FileSearch, Landmark, ShieldCheck } from "lucide-react";
+import { ArrowRight, CheckCircle2, ClipboardCheck, Database, FileArchive, FileCheck2, FileSearch, Landmark, Layers3, ShieldCheck } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
 import { SafetyBanner } from "@/components/safety-banner";
+import { BrandMark, HeroWorkspaceVisual } from "@/components/brand";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
-import { Card, CardBody } from "@/components/ui/card";
+import { MetricCard, PageHeader, SectionCard } from "@/components/ui/enterprise";
 import { Notice } from "@/components/ui/notice";
 import { researchFieldProfiles } from "@/modules/fields/profiles";
 
-const valueCards = [
-  ["Evidence traceability", "Connect major claims to uploaded literature, source passages, datasets, DOI or URL fields, and author review status."],
-  ["Journal-specific compliance", "Use structured journal profiles to track disclosure, data availability, declarations, references, figures, and supplementary material."],
-  ["Research integrity workflow", "Expose unsupported claims and missing statements before a manuscript is treated as submission-ready."]
+const platformPillars = [
+  {
+    title: "Evidence traceability",
+    body: "Map major claims to source metadata, evidence excerpts, DOI or URL fields, retrieval context, and author verification status.",
+    icon: FileSearch
+  },
+  {
+    title: "Journal compliance",
+    body: "Track disclosure, data availability, declaration, reference, figure, table, ethics, and supplementary material requirements from structured profiles.",
+    icon: Landmark
+  },
+  {
+    title: "Responsible AI workflow",
+    body: "Keep AI-assisted work visible, author-reviewed, and disclosure-aware without replacing scholarly judgement.",
+    icon: ShieldCheck
+  },
+  {
+    title: "Research integrity export pack",
+    body: "Prepare an audit-ready support document for supervisors, co-authors, journal preparation, and integrity review.",
+    icon: FileArchive
+  }
 ] as const;
 
-const valueIcons = [FileSearch, Landmark, ShieldCheck] as const;
+const differentiators = [
+  "Deterministic guidance is clearly labelled.",
+  "No fake citations, sources, DOIs, journal rules, or research claims.",
+  "All-discipline field profiles support broad research workflows.",
+  "Evidence Passport and Export Pack preserve audit context."
+] as const;
 
 export default function HomePage() {
   return (
@@ -22,12 +45,16 @@ export default function HomePage() {
         <section className="bg-white">
           <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-[1.05fr_0.95fr] lg:items-center">
             <div>
-              <Badge tone="info">Research integrity, evidence traceability, and journal compliance in one manuscript workspace</Badge>
-              <h1 className="mt-6 max-w-4xl text-4xl font-semibold leading-tight tracking-normal text-ink sm:text-5xl md:text-6xl">
-                ScholaSeal
-              </h1>
+              <Badge tone="info">All-discipline research integrity platform</Badge>
+              <div className="mt-6 flex items-center gap-4">
+                <BrandMark className="h-12 w-12" />
+                <h1 className="text-4xl font-semibold leading-tight tracking-normal text-ink sm:text-5xl md:text-6xl">ScholaSeal</h1>
+              </div>
               <p className="mt-6 max-w-2xl text-lg leading-8 text-slate-700">
                 Research integrity, evidence traceability, and journal compliance in one manuscript workspace.
+              </p>
+              <p className="mt-4 max-w-2xl text-sm leading-6 text-slate-600">
+                Prepare evidence-backed manuscripts across STEM, medicine, social sciences, humanities, business, engineering, environmental research, computer science, and earth sciences with author-reviewed AI assistance.
               </p>
               <div className="mt-8 flex flex-col gap-3 sm:flex-row">
                 <ButtonLink href="/dashboard" className="w-full sm:w-auto">
@@ -37,79 +64,66 @@ export default function HomePage() {
                   Create manuscript project
                 </ButtonLink>
               </div>
-              <div className="mt-8 grid max-w-2xl gap-3 sm:grid-cols-3">
-                {[
-                  ["Trace", "Claim-to-source review"],
-                  ["Check", "Journal requirements"],
-                  ["Approve", "Human sign-off"]
-                ].map(([label, value]) => (
-                  <div key={label} className="rounded-lg border border-slate-200 bg-paper p-4">
-                    <div className="text-sm font-semibold text-mineral">{label}</div>
-                    <div className="mt-1 text-sm text-slate-700">{value}</div>
-                  </div>
-                ))}
+              <div className="mt-8 grid max-w-3xl gap-3 sm:grid-cols-3">
+                <MetricCard label="Trace" value="Claims" detail="Every claim should be checked against its source." icon={FileSearch} tone="info" />
+                <MetricCard label="Review" value="Human" detail="Author verification required before submission." icon={ShieldCheck} tone="good" />
+                <MetricCard label="Export" value="Audit" detail="Evidence Passport and Export Pack workflows." icon={FileArchive} tone="neutral" />
               </div>
             </div>
-            <div className="rounded-lg border border-slate-200 bg-paper p-6 shadow-panel">
-              <div className="mb-5 flex items-center justify-between gap-3 border-b border-slate-200 pb-4">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">MVP workspace preview</p>
-                  <h2 className="mt-1 text-xl font-semibold text-ink">Author-reviewed manuscript flow</h2>
-                </div>
-                <FileCheck2 className="h-8 w-8 text-mineral" />
-              </div>
-              <div className="grid gap-4">
-                {[
-                  ["Unsupported claim visibility", "Claims marked weak or unsupported are surfaced for author review."],
-                  ["Human-in-the-loop drafting", "Author verification remains required at every stage."],
-                  ["Disclosure-first workflow", "AI-use, data availability, funding, and competing interest statements are tracked explicitly."]
-                ].map(([title, body]) => (
-                  <div key={title} className="flex gap-3 rounded-md bg-white p-4">
-                    <CheckCircle2 className="mt-1 h-5 w-5 text-mineral" />
-                    <div>
-                      <h2 className="font-semibold text-ink">{title}</h2>
-                      <p className="mt-1 text-sm leading-6 text-slate-600">{body}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <HeroWorkspaceVisual />
           </div>
         </section>
         <SafetyBanner />
         <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-16">
-          <div className="grid gap-5 md:grid-cols-3">
-            {valueCards.map(([title, body], index) => {
-              const Icon = valueIcons[index];
-              return (
-                <Card key={title}>
-                  <CardBody>
-                    <Icon className="h-7 w-7 text-mineral" />
-                    <h2 className="mt-5 text-xl font-semibold">{title}</h2>
-                    <p className="mt-3 text-sm leading-6 text-slate-600">{body}</p>
-                  </CardBody>
-                </Card>
-              );
-            })}
+          <PageHeader
+            eyebrow="Enterprise manuscript assurance"
+            title="One workspace for evidence, compliance, and responsible AI review"
+            description="ScholaSeal organizes manuscript preparation around traceability instead of automation. It helps authors see what is supported, what needs review, and what must be disclosed."
+          />
+          <div className="mt-8 grid gap-5 md:grid-cols-2">
+            {platformPillars.map((pillar) => (
+              <SectionCard key={pillar.title} title={pillar.title} description={pillar.body} icon={pillar.icon} />
+            ))}
           </div>
-          <div className="mt-12 grid gap-8 rounded-lg border border-slate-200 bg-white p-6 shadow-panel sm:p-8 md:grid-cols-[0.7fr_1.3fr]">
-            <div>
-              <Database className="h-8 w-8 text-mineral" />
-              <h2 className="mt-4 text-2xl font-semibold">Built for research across disciplines</h2>
-            </div>
-            <p className="text-base leading-8 text-slate-700">
-              ScholaSeal supports field-aware workflows for STEM, medicine, social sciences, humanities, business, engineering, environmental research, computer science, and earth sciences. CCUS, geoscience, and energy-transition projects remain strong examples, but the platform is not limited to those fields. The MVP does not invent sources, citations, DOIs, datasets, journal rules, or claims.
-            </p>
+
+          <div className="mt-10 grid gap-6 lg:grid-cols-[0.75fr_1.25fr]">
+            <SectionCard
+              title="Why ScholaSeal is different"
+              description="The product is designed for authors, advisors, research teams, and technical consultants who need audit-ready research preparation."
+              icon={Layers3}
+            >
+              <div className="grid gap-3">
+                {differentiators.map((item) => (
+                  <div key={item} className="flex gap-3 rounded-md border border-slate-200 bg-slate-50 p-3">
+                    <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-mineral" />
+                    <p className="text-sm leading-6 text-slate-700">{item}</p>
+                  </div>
+                ))}
+              </div>
+            </SectionCard>
+            <SectionCard
+              title="Field-aware, not field-limited"
+              description="Starter profiles help frame expected evidence types, reproducibility checks, ethics considerations, and manuscript risks across disciplines."
+              icon={Database}
+            >
+              <div className="flex flex-wrap gap-2">
+                {researchFieldProfiles.map((profile) => <Badge key={profile.id} tone="neutral">{profile.name}</Badge>)}
+              </div>
+              <Notice title="Research integrity boundary" tone="safety" className="mt-5">
+                ScholaSeal supports research workflows, but authors remain responsible for source verification, disclosure, journal compliance, and final submission decisions.
+              </Notice>
+            </SectionCard>
           </div>
-          <div className="mt-8">
-            <h2 className="text-2xl font-semibold text-ink">Starter research field profiles</h2>
-            <div className="mt-4 flex flex-wrap gap-2">
-              {researchFieldProfiles.map((profile) => <Badge key={profile.id} tone="neutral">{profile.name}</Badge>)}
-            </div>
+
+          <div className="mt-10 grid gap-5 md:grid-cols-3">
+            {[
+              ["Evidence Matrix", "Manually review claims, source metadata, excerpts, strength, claim type, and verification status.", FileCheck2],
+              ["Journal Checklist", "Evaluate structured starter journal profiles without inventing journal rules.", ClipboardCheck],
+              ["Drafting Agent", "Refuses to draft without approved evidence and marks outputs as author-review draft text.", ShieldCheck]
+            ].map(([title, body, Icon]) => (
+              <SectionCard key={String(title)} title={String(title)} description={String(body)} icon={Icon as typeof ShieldCheck} />
+            ))}
           </div>
-          <Notice title="Responsible AI boundary" tone="safety" className="mt-6">
-            ScholaSeal supports research writing workflows, but authors remain responsible for source verification, disclosure, journal compliance, and final submission decisions.
-          </Notice>
         </section>
       </main>
     </AppShell>

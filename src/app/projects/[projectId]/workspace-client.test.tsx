@@ -90,6 +90,6 @@ describe("WorkspaceClient QA smoke", () => {
       expect(tab).toBeInTheDocument();
     }
 
-    expect(screen.getByText("Audit Log")).toBeInTheDocument();
+    expect(screen.getAllByText("Audit Log").length).toBeGreaterThan(0);
   });
 });

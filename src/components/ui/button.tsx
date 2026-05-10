@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 
 const variants = {
   primary: "bg-ink text-white shadow-sm hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mineral",
-  secondary: "border border-slate-300 bg-white text-ink shadow-sm hover:border-mineral hover:text-mineral focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mineral",
+  secondary: "border border-slate-300 bg-white text-ink shadow-sm hover:border-mineral hover:bg-cyan-50/50 hover:text-mineral focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mineral",
   subtle: "bg-slate-100 text-slate-800 hover:bg-slate-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mineral"
 };
 

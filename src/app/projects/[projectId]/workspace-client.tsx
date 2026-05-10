@@ -30,8 +30,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { MetricCard, ScoreCard } from "@/components/ui/enterprise";
 import { Notice } from "@/components/ui/notice";
-import { formatDate } from "@/lib/utils";
+import { cn, formatDate } from "@/lib/utils";
 import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ClaimRiskLevel, ClaimRiskScore, ComplianceStatus, ContradictionReviewResult, ContradictionStatus, DataValidationResult, DataValidationStatus, DocumentChunk, DraftAgentOutput, DraftReadinessStatus, DraftSection, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityCategory, IntegrityReviewResult, IssueSeverity, JournalComplianceReview, ManuscriptProject, RagPipelineStatus, RejectionRiskCategory, RejectionRiskMapResult, RejectionRiskStatus, ReproducibilityCategory, ReproducibilityReviewResult, ResearchIntegrityExportPack, ReviewerRiskCategory, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 import { runEvidenceAgent, proposalToEvidenceItem, validateEvidenceProposal } from "@/modules/agents/evidence-agent";
 import { runIntegrityAgentReview } from "@/modules/integrity/integrity-checker";
@@ -45,8 +46,14 @@ import { journalProfiles } from "@/modules/journals/profiles";
 import type { JournalProfile } from "@/modules/core/types";
 import { appendAuditLogAction, generateEmbeddingsForProjectAction, generateEmbeddingsForSourceAction, generateEvidencePassportAction, ingestSourceFileAction, runClaimRiskScoringAction, runContradictionReviewAction, runDataValidationAction, runDraftingAgentAction, runIntegrityReviewAction, runJournalComplianceReviewAction, runRejectionRiskMapAction, runReproducibilityReviewAction, runRetrievalQueryAction, runReviewerRiskSimulationAction, saveAiDisclosureAction, saveDraftAgentOutputAction, saveEvidenceItemsAction, saveManuscriptSectionsAction, saveSourceDocumentsAction, updateComplianceIssueStatusAction } from "@/modules/persistence/actions";
 
-const tabs = ["Overview", "Source Library", "RAG Pipeline", "Evidence Agent", "Drafting Agent", "AI Disclosure", "Journal Compliance", "Journal Checklist", "Evidence Matrix", "Data Validator", "Contradictions", "Manuscript Sections", "Reproducibility", "Integrity Review", "Reviewer Risk", "Rejection Risk", "Evidence Passport", "Export Pack", "Audit Log"] as const;
-type Tab = (typeof tabs)[number];
+const workspaceNavGroups = [
+  { label: "Project", tabs: ["Overview", "Manuscript Sections", "Drafting Agent", "Audit Log"] },
+  { label: "Sources & Retrieval", tabs: ["Source Library", "RAG Pipeline", "Evidence Agent"] },
+  { label: "Evidence & Claims", tabs: ["Evidence Matrix", "Data Validator", "Contradictions"] },
+  { label: "Compliance & Review", tabs: ["AI Disclosure", "Journal Compliance", "Journal Checklist", "Reproducibility", "Integrity Review", "Reviewer Risk", "Rejection Risk"] },
+  { label: "Export & Assurance", tabs: ["Evidence Passport", "Export Pack"] }
+] as const;
+type Tab = (typeof workspaceNavGroups)[number]["tabs"][number];
 
 const tabIcons: Record<Tab, React.ComponentType<{ className?: string }>> = {
   Overview: LayoutDashboard,
@@ -68,6 +75,28 @@ const tabIcons: Record<Tab, React.ComponentType<{ className?: string }>> = {
   "Evidence Passport": FileArchive,
   "Export Pack": FileDown,
   "Audit Log": History
+};
+
+const tabDescriptions: Record<Tab, string> = {
+  Overview: "Project details, journal profile, and MVP readiness signals.",
+  "Source Library": "Source metadata, upload registration, ingestion status, and chunk review.",
+  "RAG Pipeline": "Chunk, embedding, retrieval, and context packet foundation.",
+  "Evidence Agent": "Draft evidence proposals from retrieved context for author review.",
+  "Drafting Agent": "Evidence-grounded draft readiness and author-reviewed outputs.",
+  "AI Disclosure": "Structured AI-use questionnaire and draft disclosure status.",
+  "Journal Compliance": "Deterministic review against selected journal profile requirements.",
+  "Journal Checklist": "Checklist view of profile-driven journal preparation items.",
+  "Evidence Matrix": "Manual claim-to-source evidence table and claim risk scoring.",
+  "Data Validator": "Deterministic data-to-claim support and traceability checks.",
+  Contradictions: "Contradiction-risk and balance guidance from available evidence.",
+  "Manuscript Sections": "Section editor, author review status, and unsupported claim counts.",
+  Reproducibility: "Methods, data, software, and field-profile reproducibility checks.",
+  "Integrity Review": "Research integrity score, categories, and recommended fixes.",
+  "Reviewer Risk": "Deterministic reviewer-readiness observations and action list.",
+  "Rejection Risk": "Pre-submission desk and reviewer rejection risk guidance.",
+  "Evidence Passport": "Claim-to-source audit report for project assurance.",
+  "Export Pack": "Print-ready research integrity support document.",
+  "Audit Log": "Chronological record of project, evidence, review, and export actions."
 };
 
 const inputClass = "w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-mineral focus:ring-2 focus:ring-cyan-100";
@@ -632,48 +661,218 @@ export function WorkspaceClient({
       .catch(() => setStatusMessage("Clipboard copy failed. The export summary is still visible in the preview."));
   };
 
+  const verifiedEvidenceCount = evidenceItems.filter((item) => !item.needsAuthorReview && item.evidenceStrength !== "Unsupported").length;
+  const evidenceCoverage = evidenceItems.length === 0 ? 0 : Math.round((verifiedEvidenceCount / evidenceItems.length) * 100);
+  const claimRiskSummary = summarizeClaimRisks(claimRiskScores);
+  const missingChecklistItems = checklistItems.filter((item) => item.status === "Missing").length;
+  const approvedSections = sections.filter((section) => section.authorReviewStatus === "Approved").length;
+  const ActiveIcon = tabIcons[activeTab];
+
   return (
-    <div>
+    <div className="space-y-5">
       <Notice title={persistenceMode === "supabase" ? "Supabase persistence" : "Demo fallback mode"} tone={persistenceMode === "supabase" ? "safety" : "info"} className="no-print mb-5">
         {statusMessage ?? (persistenceMode === "supabase" ? "This workspace loaded from Supabase." : "Supabase is unavailable; changes are local to this MVP session.")}
       </Notice>
-      <div className="no-print sticky top-[121px] z-20 -mx-4 overflow-x-auto border-y border-slate-200 bg-paper/95 px-4 py-2 backdrop-blur sm:top-[73px] sm:mx-0 sm:rounded-lg sm:border sm:bg-white">
-        {tabs.map((tab) => {
-          const Icon = tabIcons[tab];
-          return (
-            <button
-              key={tab}
-              className={`mr-2 inline-flex min-h-10 shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm font-semibold transition ${activeTab === tab ? "bg-ink text-white shadow-sm" : "bg-white text-slate-600 hover:text-ink"}`}
-              onClick={() => setActiveTab(tab)}
-            >
-              <Icon className="h-4 w-4" />
-              <span>{tab}</span>
-            </button>
-          );
-        })}
-      </div>
-      <div className="mt-6">
-        {activeTab === "Overview" ? <Overview project={project} profile={profile} checklistItems={checklistItems} issueCount={integrityReview.issues.length} /> : null}
-        {activeTab === "Source Library" ? <SourceLibrary projectId={project.id} sources={sourceDocuments} chunks={documentChunks} setSources={setSourceDocuments} setChunks={setDocumentChunks} onAudit={addAudit} onSave={saveSources} onEmbedSource={embedSource} isSaving={isPending} startTransition={startTransition} setStatusMessage={setStatusMessage} persistenceMode={persistenceMode} /> : null}
-        {activeTab === "RAG Pipeline" ? <RagPipelinePanel status={ragPipelineStatus} sourceCount={sourceDocuments.length} chunks={documentChunks} matches={retrievalMatches} contextPacket={contextPacket} onEmbedProject={embedProject} onRunRetrieval={runRetrieval} isPending={isPending} persistenceMode={persistenceMode} /> : null}
-        {activeTab === "Evidence Agent" ? <EvidenceAgentPanel matches={retrievalMatches} contextPacket={contextPacket} proposals={evidenceProposals} rejected={rejectedProposalReasons} onRun={runEvidenceProposalGeneration} onUpdate={updateEvidenceProposal} onAccept={acceptEvidenceProposal} onReject={rejectEvidenceProposal} /> : null}
-        {activeTab === "Drafting Agent" ? <DraftingAgentPanel project={project} outputs={draftAgentOutputs} evidenceItems={evidenceItems} sourceDocuments={sourceDocuments} claimRiskScores={claimRiskScores} dataValidationResult={dataValidationResult} contradictionReview={contradictionReview} onGenerate={runDraftingAgent} onAccept={acceptDraftOutput} onEdit={editDraftOutput} onReject={rejectDraftOutput} isPending={isPending} /> : null}
-        {activeTab === "AI Disclosure" ? <AiDisclosurePanel projectId={project.id} disclosure={aiDisclosure} onSave={saveAiDisclosure} isSaving={isPending} /> : null}
-        {activeTab === "Journal Compliance" ? <JournalCompliancePanel profileId={complianceProfileId} review={complianceReview} aiDisclosure={aiDisclosure} isPending={isPending} onProfileChange={changeComplianceProfile} onRun={runComplianceReview} onUpdateIssue={updateComplianceIssue} /> : null}
-        {activeTab === "Journal Checklist" ? <JournalChecklist items={checklistItems} /> : null}
-        {activeTab === "Evidence Matrix" ? <EvidenceMatrix items={evidenceItems} claimRiskScores={claimRiskScores} setItems={setEvidenceItems} onAudit={addAudit} onSave={saveEvidence} onScoreClaims={runClaimRiskScoring} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
-        {activeTab === "Data Validator" ? <DataValidatorPanel result={dataValidationResult} onRun={runDataValidation} isPending={isPending} /> : null}
-        {activeTab === "Contradictions" ? <ContradictionsPanel review={contradictionReview} onRun={runContradictions} isPending={isPending} /> : null}
-        {activeTab === "Manuscript Sections" ? <SectionEditor sections={sections} setSections={setSections} onAudit={addAudit} onSave={saveSections} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
-        {activeTab === "Reproducibility" ? <ReproducibilityPanel review={reproducibilityReview} fieldProfile={getResearchFieldProfile(project.researchField)} onRun={runReproducibilityReview} isPending={isPending} /> : null}
-        {activeTab === "Integrity Review" ? <IntegrityReview review={integrityReview} onRun={runIntegrityReview} isPending={isPending} /> : null}
-        {activeTab === "Reviewer Risk" ? <ReviewerRiskPanel review={reviewerRiskSimulation} onRun={runReviewerRisk} isPending={isPending} /> : null}
-        {activeTab === "Rejection Risk" ? <RejectionRiskPanel map={rejectionRiskMap} onRun={runRejectionRiskMap} isPending={isPending} /> : null}
-        {activeTab === "Evidence Passport" ? <EvidencePassportPanel passport={evidencePassport} claimRiskScores={claimRiskScores} onGenerate={generatePassport} isPending={isPending} /> : null}
-        {activeTab === "Export Pack" ? <ExportPackPanel pack={exportPack} onPreview={previewExportPack} onPrint={printExportPack} onCopy={copyExportPackSummary} /> : null}
-        {activeTab === "Audit Log" ? <AuditLog events={auditEvents} /> : null}
+      <ProjectReadinessHeader
+        project={project}
+        evidenceCoverage={evidenceCoverage}
+        averageClaimRisk={claimRiskSummary.averageScore}
+        complianceStatus={complianceReview?.status ?? (missingChecklistItems > 0 ? "Needs Review" : "Complete")}
+        reproducibilityStatus={reproducibilityReview?.status ?? "Needs Review"}
+        exportStatus={exportPack ? "Ready for preview" : evidencePassport ? "Passport ready" : "Not started"}
+      />
+      <div className="grid gap-5 xl:grid-cols-[280px_minmax(0,1fr)_280px]">
+        <WorkspaceSidebar activeTab={activeTab} onSelect={setActiveTab} />
+        <section className="min-w-0" aria-labelledby="workspace-module-title">
+          <div className="mb-4 rounded-lg border border-slate-200 bg-white p-5 shadow-panel">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div className="flex gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-mineral/20 bg-cyan-50 text-mineral">
+                  {ActiveIcon ? <ActiveIcon className="h-5 w-5" /> : null}
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Workspace module</p>
+                  <h2 id="workspace-module-title" className="mt-1 text-2xl font-semibold text-ink">{activeTab}</h2>
+                  <p className="mt-1 text-sm leading-6 text-slate-600">{tabDescriptions[activeTab]}</p>
+                </div>
+              </div>
+              <Badge tone="info">Deterministic guidance only</Badge>
+            </div>
+          </div>
+          <div>
+            {activeTab === "Overview" ? <Overview project={project} profile={profile} checklistItems={checklistItems} issueCount={integrityReview.issues.length} /> : null}
+            {activeTab === "Source Library" ? <SourceLibrary projectId={project.id} sources={sourceDocuments} chunks={documentChunks} setSources={setSourceDocuments} setChunks={setDocumentChunks} onAudit={addAudit} onSave={saveSources} onEmbedSource={embedSource} isSaving={isPending} startTransition={startTransition} setStatusMessage={setStatusMessage} persistenceMode={persistenceMode} /> : null}
+            {activeTab === "RAG Pipeline" ? <RagPipelinePanel status={ragPipelineStatus} sourceCount={sourceDocuments.length} chunks={documentChunks} matches={retrievalMatches} contextPacket={contextPacket} onEmbedProject={embedProject} onRunRetrieval={runRetrieval} isPending={isPending} persistenceMode={persistenceMode} /> : null}
+            {activeTab === "Evidence Agent" ? <EvidenceAgentPanel matches={retrievalMatches} contextPacket={contextPacket} proposals={evidenceProposals} rejected={rejectedProposalReasons} onRun={runEvidenceProposalGeneration} onUpdate={updateEvidenceProposal} onAccept={acceptEvidenceProposal} onReject={rejectEvidenceProposal} /> : null}
+            {activeTab === "Drafting Agent" ? <DraftingAgentPanel project={project} outputs={draftAgentOutputs} evidenceItems={evidenceItems} sourceDocuments={sourceDocuments} claimRiskScores={claimRiskScores} dataValidationResult={dataValidationResult} contradictionReview={contradictionReview} onGenerate={runDraftingAgent} onAccept={acceptDraftOutput} onEdit={editDraftOutput} onReject={rejectDraftOutput} isPending={isPending} /> : null}
+            {activeTab === "AI Disclosure" ? <AiDisclosurePanel projectId={project.id} disclosure={aiDisclosure} onSave={saveAiDisclosure} isSaving={isPending} /> : null}
+            {activeTab === "Journal Compliance" ? <JournalCompliancePanel profileId={complianceProfileId} review={complianceReview} aiDisclosure={aiDisclosure} isPending={isPending} onProfileChange={changeComplianceProfile} onRun={runComplianceReview} onUpdateIssue={updateComplianceIssue} /> : null}
+            {activeTab === "Journal Checklist" ? <JournalChecklist items={checklistItems} /> : null}
+            {activeTab === "Evidence Matrix" ? <EvidenceMatrix items={evidenceItems} claimRiskScores={claimRiskScores} setItems={setEvidenceItems} onAudit={addAudit} onSave={saveEvidence} onScoreClaims={runClaimRiskScoring} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
+            {activeTab === "Data Validator" ? <DataValidatorPanel result={dataValidationResult} onRun={runDataValidation} isPending={isPending} /> : null}
+            {activeTab === "Contradictions" ? <ContradictionsPanel review={contradictionReview} onRun={runContradictions} isPending={isPending} /> : null}
+            {activeTab === "Manuscript Sections" ? <SectionEditor sections={sections} setSections={setSections} onAudit={addAudit} onSave={saveSections} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
+            {activeTab === "Reproducibility" ? <ReproducibilityPanel review={reproducibilityReview} fieldProfile={getResearchFieldProfile(project.researchField)} onRun={runReproducibilityReview} isPending={isPending} /> : null}
+            {activeTab === "Integrity Review" ? <IntegrityReview review={integrityReview} onRun={runIntegrityReview} isPending={isPending} /> : null}
+            {activeTab === "Reviewer Risk" ? <ReviewerRiskPanel review={reviewerRiskSimulation} onRun={runReviewerRisk} isPending={isPending} /> : null}
+            {activeTab === "Rejection Risk" ? <RejectionRiskPanel map={rejectionRiskMap} onRun={runRejectionRiskMap} isPending={isPending} /> : null}
+            {activeTab === "Evidence Passport" ? <EvidencePassportPanel passport={evidencePassport} claimRiskScores={claimRiskScores} onGenerate={generatePassport} isPending={isPending} /> : null}
+            {activeTab === "Export Pack" ? <ExportPackPanel pack={exportPack} onPreview={previewExportPack} onPrint={printExportPack} onCopy={copyExportPackSummary} /> : null}
+            {activeTab === "Audit Log" ? <AuditLog events={auditEvents} /> : null}
+          </div>
+        </section>
+        <WorkspaceReadinessRail
+          sourceCount={sourceDocuments.length}
+          evidenceCount={evidenceItems.length}
+          approvedSections={approvedSections}
+          sectionCount={sections.length}
+          integrityIssueCount={integrityReview.issues.length}
+          missingChecklistItems={missingChecklistItems}
+          claimRiskSummary={claimRiskSummary}
+          aiDisclosureStatus={aiDisclosure?.status ?? "Not Started"}
+          passportStatus={evidencePassport?.status ?? "Needs Review"}
+        />
       </div>
     </div>
+  );
+}
+
+function ProjectReadinessHeader({
+  project,
+  evidenceCoverage,
+  averageClaimRisk,
+  complianceStatus,
+  reproducibilityStatus,
+  exportStatus
+}: {
+  project: ManuscriptProject;
+  evidenceCoverage: number;
+  averageClaimRisk: number;
+  complianceStatus: string;
+  reproducibilityStatus: string;
+  exportStatus: string;
+}) {
+  return (
+    <Card className="no-print overflow-hidden">
+      <CardBody>
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+          <div>
+            <Badge tone="info">Project readiness</Badge>
+            <h1 className="mt-3 text-2xl font-semibold text-ink sm:text-3xl">{project.title}</h1>
+            <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">
+              {project.researchField} · {project.articleType} · {project.targetJournal}
+            </p>
+          </div>
+          <Notice title="Author responsibility" tone="safety" className="lg:max-w-sm">
+            Author verification required. ScholaSeal does not guarantee publication or peer-review acceptance.
+          </Notice>
+        </div>
+        <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+          <MetricCard label="Evidence coverage" value={`${evidenceCoverage}%`} detail="Verified, non-unsupported evidence rows." icon={ShieldCheck} tone={evidenceCoverage >= 80 ? "good" : evidenceCoverage >= 40 ? "warn" : "info"} />
+          <MetricCard label="Claim risk" value={averageClaimRisk} detail="Average deterministic claim risk score." icon={Gauge} tone={averageClaimRisk >= 70 ? "danger" : averageClaimRisk >= 40 ? "warn" : "good"} />
+          <MetricCard label="Compliance" value={complianceStatus} detail="Journal profile review status." icon={ClipboardCheck} tone={complianceStatus === "Complete" ? "good" : "warn"} />
+          <MetricCard label="Reproducibility" value={reproducibilityStatus} detail="Methods guidance status." icon={ListChecks} tone={reproducibilityStatus === "Complete" ? "good" : "warn"} />
+          <MetricCard label="Export readiness" value={exportStatus} detail="Passport and Export Pack state." icon={FileDown} tone={exportStatus === "Ready for preview" ? "good" : "neutral"} />
+        </div>
+      </CardBody>
+    </Card>
+  );
+}
+
+function WorkspaceSidebar({ activeTab, onSelect }: { activeTab: Tab; onSelect: (tab: Tab) => void }) {
+  return (
+    <aside className="no-print xl:sticky xl:top-24 xl:self-start" aria-label="Workspace navigation">
+      <div className="rounded-lg border border-slate-200 bg-white p-3 shadow-panel">
+        <div className="border-b border-slate-100 px-2 pb-3">
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Workspace modules</p>
+          <p className="mt-1 text-sm text-slate-600">Grouped for scalable review.</p>
+        </div>
+        <nav className="mt-3 space-y-4">
+          {workspaceNavGroups.map((group) => (
+            <div key={group.label}>
+              <p className="px-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{group.label}</p>
+              <div className="mt-2 grid gap-1">
+                {group.tabs.map((tab) => {
+                  const Icon = tabIcons[tab];
+                  const isActive = activeTab === tab;
+                  return (
+                    <button
+                      key={tab}
+                      type="button"
+                      aria-label={tab}
+                      aria-current={isActive ? "page" : undefined}
+                      onClick={() => onSelect(tab)}
+                      className={cn(
+                        "flex min-h-10 w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mineral",
+                        isActive ? "bg-ink text-white shadow-sm" : "text-slate-600 hover:bg-slate-100 hover:text-ink"
+                      )}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span>{tab}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </nav>
+      </div>
+    </aside>
+  );
+}
+
+function WorkspaceReadinessRail({
+  sourceCount,
+  evidenceCount,
+  approvedSections,
+  sectionCount,
+  integrityIssueCount,
+  missingChecklistItems,
+  claimRiskSummary,
+  aiDisclosureStatus,
+  passportStatus
+}: {
+  sourceCount: number;
+  evidenceCount: number;
+  approvedSections: number;
+  sectionCount: number;
+  integrityIssueCount: number;
+  missingChecklistItems: number;
+  claimRiskSummary: ReturnType<typeof summarizeClaimRisks>;
+  aiDisclosureStatus: AiDisclosureStatus;
+  passportStatus: string;
+}) {
+  const sectionScore = sectionCount === 0 ? 0 : Math.round((approvedSections / sectionCount) * 100);
+
+  return (
+    <aside className="no-print space-y-4 xl:sticky xl:top-24 xl:self-start" aria-label="Project readiness summary">
+      <Card>
+        <CardHeader>
+          <h2 className="text-base font-semibold text-ink">Readiness summary</h2>
+          <p className="mt-1 text-sm leading-6 text-slate-600">Deterministic guidance only.</p>
+        </CardHeader>
+        <CardBody className="grid gap-3">
+          <Metric icon={<Upload className="h-4 w-4" />} label="Sources" value={String(sourceCount)} />
+          <Metric icon={<TableProperties className="h-4 w-4" />} label="Evidence rows" value={String(evidenceCount)} />
+          <Metric icon={<AlertTriangle className="h-4 w-4" />} label="Integrity issues" value={String(integrityIssueCount)} />
+          <Metric icon={<ListChecks className="h-4 w-4" />} label="Missing checklist" value={String(missingChecklistItems)} />
+          <Metric icon={<Sparkles className="h-4 w-4" />} label="AI disclosure" value={aiDisclosureStatus} />
+        </CardBody>
+      </Card>
+      <ScoreCard label="Approved sections" score={sectionScore} explanation={`${approvedSections} of ${sectionCount} manuscript sections approved by the author.`} tone={sectionScore >= 80 ? "good" : sectionScore >= 40 ? "warn" : "info"} />
+      <Card>
+        <CardBody>
+          <h2 className="text-sm font-semibold text-ink">Claim risk mix</h2>
+          <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+            <Badge tone="good">Low {claimRiskSummary.low}</Badge>
+            <Badge tone="warn">Medium {claimRiskSummary.medium}</Badge>
+            <Badge tone="danger">High {claimRiskSummary.high + claimRiskSummary.critical}</Badge>
+            <Badge tone="neutral">Total {claimRiskSummary.totalClaims}</Badge>
+          </div>
+          <p className="mt-4 text-sm leading-6 text-slate-600">Evidence Passport: {passportStatus}</p>
+        </CardBody>
+      </Card>
+    </aside>
   );
 }
 
