@@ -48,6 +48,9 @@ export default async function DashboardPage() {
         <Notice title="MVP data state" tone={projectsResult.mode === "supabase" ? "safety" : "info"} className="mt-5">
           {projectsResult.mode === "supabase" ? "Projects are loading from Supabase with authenticated ownership where configured." : projectsResult.notice}
         </Notice>
+        <Notice title="Journal rules require author confirmation" tone="warning" className="mt-3">
+          Target journals shown on project cards may come from Journal Finder starter records or manual entry. Always verify current author guidelines before submission.
+        </Notice>
 
         <section className="mt-6">
           <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">

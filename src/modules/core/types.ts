@@ -303,17 +303,25 @@ export type ManuscriptSection = {
 export type ManuscriptIntakeMethod = "Upload" | "Paste" | "Manual section";
 export type ManuscriptIntakeFormat = "TXT" | "Markdown" | "DOCX" | "PDF" | "Pasted text" | "Manual section" | "Unsupported";
 export type ManuscriptExtractionStatus = "Extracted" | "Needs Review" | "Not configured" | "Failed";
+export type ManuscriptSectionDetectionStatus = "Pending Review" | "Accepted" | "Rejected" | "Missing / Needs Author Review";
 
 export type DetectedManuscriptSection = {
   id: string;
   projectId: string;
   originalName: string;
+  originalHeading?: string;
   name: string;
+  normalizedSectionType: string;
   text: string;
-  status: "Pending Review" | "Accepted" | "Rejected";
+  status: ManuscriptSectionDetectionStatus;
   authorReviewStatus: ReviewStatus;
   confidence: "High" | "Medium" | "Low";
   source: ManuscriptIntakeMethod;
+  extractionBasis: string;
+  warning?: string;
+  order: number;
+  startLine?: number;
+  endLine?: number;
   notes: string;
 };
 
@@ -323,6 +331,7 @@ export type RawReferenceBlock = {
   uploadId?: string;
   rawText: string;
   parserStatus: "Detected" | "Not Detected" | "Needs Review";
+  citationPatterns?: string[];
   createdAt: string;
 };
 
@@ -336,6 +345,14 @@ export type ManuscriptIntakeResult = {
   message: string;
   detectedSections: DetectedManuscriptSection[];
   rawReferenceBlock?: RawReferenceBlock;
+  confidenceSummary?: Record<"High" | "Medium" | "Low", number>;
+  citationMetadata?: {
+    inTextCitationCount: number;
+    examples: string[];
+    status: "Needs verification";
+  };
+  extractionMode?: "deterministic_smart";
+  expectedMissingSections?: DetectedManuscriptSection[];
   warnings: string[];
   createdAt: string;
 };

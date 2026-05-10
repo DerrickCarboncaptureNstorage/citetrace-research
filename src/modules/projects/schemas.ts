@@ -5,6 +5,8 @@ export const newProjectSchema = z.object({
   researchField: z.string().min(2, "Select or enter a research field."),
   articleType: z.string().min(2, "Article type is required."),
   targetJournal: z.string().min(2, "Target journal is required."),
+  selectedJournalId: z.string().optional(),
+  manualTargetJournal: z.string().optional(),
   objective: z.string().min(20, "Describe the manuscript objective in at least 20 characters."),
   keywords: z.string().min(2, "Add at least one keyword."),
   authorNotes: z.string().optional(),

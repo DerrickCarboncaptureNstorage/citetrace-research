@@ -101,6 +101,7 @@ supabase/migrations/0017_rejection_risk_maps.sql
 supabase/migrations/0018_draft_agent_outputs.sql
 supabase/migrations/0019_manuscript_intake.sql
 supabase/migrations/0020_journal_database.sql
+supabase/migrations/0021_smart_manuscript_extraction.sql
 ```
 
 The schema is RLS-ready. User-owned tables include `user_id` and policies that scope access to `auth.uid()` where appropriate.
@@ -166,6 +167,7 @@ Before production launch:
 - RLS policies are enabled and verified with a non-admin test user.
 - Sign up, sign in, sign out, project creation, evidence saving, section saving, source upload/registration, and audit log reads are tested with a normal authenticated account.
 - Manuscript Intake upload/paste flow is tested with TXT/Markdown and with DOCX/PDF not-configured handling.
+- Smart Manuscript Extraction stores deterministic confidence summaries, citation metadata, raw reference patterns, and missing expected section flags without generating text.
 - Journal Finder starter publisher records are available, and every journal rule is shown with source URL, last checked date, verification status, and author-confirmation-required language.
 - Responsible AI and no-publication-guarantee notices remain visible.
 

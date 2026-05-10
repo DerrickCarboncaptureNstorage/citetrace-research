@@ -204,7 +204,10 @@ function isUuid(value: string) {
 
 export async function createProjectAction(input: NewProjectInput): Promise<PersistenceActionResult<ManuscriptProject>> {
   const { supabase, userId, message } = await requireSupabaseUser();
-  const profile = journalProfiles.find((item) => item.name === input.targetJournal) ?? journalProfiles[2];
+  const selectedJournal = input.selectedJournalId ? getJournalRecord(input.selectedJournalId) : undefined;
+  const manualJournal = input.manualTargetJournal?.trim();
+  const targetJournal = selectedJournal?.name ?? manualJournal ?? input.targetJournal;
+  const profile = selectedJournal ? journalRecordToProfile(selectedJournal) : journalProfiles.find((item) => item.name === input.targetJournal) ?? journalProfiles[2];
 
   if (!supabase || !userId) {
     return { ok: false, mode: "mock", message };
@@ -219,14 +222,18 @@ export async function createProjectAction(input: NewProjectInput): Promise<Persi
       research_field: input.researchField,
       article_type: input.articleType,
       abstract_or_idea: input.objective,
-      target_journal: input.targetJournal,
+      target_journal: targetJournal,
       journal_profile_key: profile.id,
+      selected_journal_id: selectedJournal?.id ?? null,
       keywords: input.keywords.split(",").map((keyword) => keyword.trim()).filter(Boolean),
       status: "Planning",
       metadata: {
         author_notes: input.authorNotes ?? "",
         uploaded_source_availability: input.uploadedSourceAvailability,
-        data_availability: input.dataAvailability
+        data_availability: input.dataAvailability,
+        manual_target_journal: manualJournal ?? null,
+        selected_journal_name: selectedJournal?.name ?? null,
+        journal_rules_author_confirmation_required: true
       },
       created_at: now,
       updated_at: now
@@ -433,6 +440,8 @@ export async function extractManuscriptIntakeAction(projectId: string, formData:
     if (file instanceof File && file.size > 0) {
       const format = inferManuscriptFormat(file.name, file.type);
       const source = createManuscriptUploadSource(projectId, file, now);
+      const articleType = String(formData.get("articleType") ?? "");
+      const researchField = String(formData.get("researchField") ?? "");
 
       if (format === "DOCX" || format === "PDF") {
         const result = createNotConfiguredIntakeResult(projectId, format, { ...source, ingestionStatus: "Needs Review" });
@@ -454,6 +463,8 @@ export async function extractManuscriptIntakeAction(projectId: string, formData:
         text,
         method: "Upload",
         format,
+        articleType,
+        researchField,
         sourceDocument: { ...source, ingestionStatus: "Extracted", lastIngestedAt: now }
       });
       const persisted = await persistManuscriptUpload({ projectId, result: parsed, file, source: parsed.sourceDocument, rawText: text });
@@ -461,11 +472,15 @@ export async function extractManuscriptIntakeAction(projectId: string, formData:
     }
 
     if (pastedText) {
+      const articleType = String(formData.get("articleType") ?? "");
+      const researchField = String(formData.get("researchField") ?? "");
       const parsed = parseManuscriptText({
         projectId,
         text: pastedText,
         method: "Paste",
-        format: "Pasted text"
+        format: "Pasted text",
+        articleType,
+        researchField
       });
       const persisted = await persistManuscriptUpload({ projectId, result: parsed, rawText: pastedText });
       return { ok: parsed.status === "Extracted", mode: persisted.mode, data: persisted.result, message: persisted.message };
@@ -781,9 +796,37 @@ async function persistManuscriptUpload(input: ManuscriptUploadPersistenceInput):
     extraction_status: input.result.status,
     extraction_message: input.result.message,
     warnings: input.result.warnings,
+    detected_sections: input.result.detectedSections.map((section) => ({
+      id: section.id,
+      original_heading: section.originalHeading ?? section.originalName,
+      normalized_section_type: section.normalizedSectionType,
+      status: section.status,
+      confidence: section.confidence,
+      extraction_basis: section.extractionBasis,
+      warning: section.warning ?? null,
+      order: section.order
+    })),
+    confidence_summary: input.result.confidenceSummary ?? {},
+    citation_metadata: input.result.citationMetadata ?? {},
+    expected_missing_sections: input.result.expectedMissingSections ?? [],
+    extraction_mode: input.result.extractionMode ?? "deterministic_smart",
     metadata: {
       section_count: input.result.detectedSections.length,
-      has_raw_text: Boolean(input.rawText)
+      has_raw_text: Boolean(input.rawText),
+      extraction_mode: input.result.extractionMode ?? "deterministic_smart",
+      confidence_summary: input.result.confidenceSummary ?? {},
+      citation_metadata: input.result.citationMetadata ?? {},
+      expected_missing_sections: input.result.expectedMissingSections ?? [],
+      detected_sections: input.result.detectedSections.map((section) => ({
+        id: section.id,
+        original_heading: section.originalHeading ?? section.originalName,
+        normalized_section_type: section.normalizedSectionType,
+        status: section.status,
+        confidence: section.confidence,
+        extraction_basis: section.extractionBasis,
+        warning: section.warning ?? null,
+        order: section.order
+      }))
     }
   });
 
@@ -799,8 +842,10 @@ async function persistManuscriptUpload(input: ManuscriptUploadPersistenceInput):
       manuscript_upload_id: input.result.id,
       raw_text: input.result.rawReferenceBlock.rawText,
       parser_status: input.result.rawReferenceBlock.parserStatus,
+      citation_patterns: input.result.rawReferenceBlock.citationPatterns ?? [],
       metadata: {
-        prepared_for_future_doi_lookup: true
+        prepared_for_future_doi_lookup: true,
+        citation_patterns: input.result.rawReferenceBlock.citationPatterns ?? []
       }
     });
   }

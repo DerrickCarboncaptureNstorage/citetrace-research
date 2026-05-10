@@ -10,29 +10,38 @@ import { Card, CardBody } from "@/components/ui/card";
 import { Notice } from "@/components/ui/notice";
 import { researchFieldProfiles } from "@/modules/fields/profiles";
 import { journalProfiles } from "@/modules/journals/profiles";
+import type { JournalMetadataRecord } from "@/modules/core/types";
 import { createProjectAction } from "@/modules/persistence/actions";
 import { newProjectSchema, type NewProjectInput } from "@/modules/projects/schemas";
 
 const inputClass = "mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-mineral focus:ring-2 focus:ring-cyan-100";
 const labelClass = "text-sm font-medium text-ink";
 
-export function NewProjectForm() {
+export function NewProjectForm({ journalRecords, journalNotice }: { journalRecords: JournalMetadataRecord[]; journalNotice?: string }) {
+  const firstJournal = journalRecords[0];
   const [created, setCreated] = useState<NewProjectInput | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [selectedOption, setSelectedOption] = useState(firstJournal?.id ?? journalProfiles[2].id);
   const [isPending, startTransition] = useTransition();
   const router = useRouter();
   const {
     register,
     handleSubmit,
+    setValue,
+    watch,
     formState: { errors }
   } = useForm<NewProjectInput>({
     resolver: zodResolver(newProjectSchema),
     defaultValues: {
       uploadedSourceAvailability: "No",
       dataAvailability: "No",
-      articleType: "Research article"
+      articleType: "Research article",
+      targetJournal: firstJournal?.name ?? journalProfiles[2].name,
+      selectedJournalId: firstJournal?.id ?? ""
     }
   });
+  const selectedJournalId = watch("selectedJournalId");
+  const selectedJournal = journalRecords.find((record) => record.id === selectedJournalId);
 
   return (
     <Card>
@@ -40,6 +49,14 @@ export function NewProjectForm() {
         <Notice title="Author-owned project shell" tone="safety" className="mb-6">
           ScholaSeal will not generate sources or research claims here. Use this form to define the manuscript workspace that authors will later verify.
         </Notice>
+        <Notice title="Journal rules require author confirmation" tone="warning" className="mb-6">
+          Journal rules require author confirmation against the current journal guide before submission.
+        </Notice>
+        {journalNotice ? (
+          <Notice title="Journal database fallback" tone="info" className="mb-6">
+            {journalNotice}
+          </Notice>
+        ) : null}
         {created ? (
           <div className="rounded-md border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
             <div className="flex items-center gap-2 font-semibold"><CheckCircle2 className="h-5 w-5" /> Project captured in local MVP state</div>
@@ -78,16 +95,64 @@ export function NewProjectForm() {
               <select className={inputClass} {...register("articleType")}>
                 <option>Research article</option>
                 <option>Review article</option>
+                <option>Systematic review</option>
+                <option>Scoping review</option>
+                <option>Narrative review</option>
+                <option>Theoretical / conceptual paper</option>
+                <option>Case study</option>
+                <option>Medical / clinical case report</option>
                 <option>Short communication</option>
                 <option>Technical note</option>
+                <option>Engineering design paper</option>
+                <option>Policy paper / position paper</option>
+                <option>Humanities / social science paper</option>
+                <option>Conference paper</option>
+                <option>Thesis/dissertation-style manuscript</option>
               </select>
             </Field>
           </div>
           <Field label="Target journal" error={errors.targetJournal?.message}>
-            <select className={inputClass} {...register("targetJournal")}>
-              {journalProfiles.map((profile) => <option key={profile.id}>{profile.name}</option>)}
+            <select
+              className={inputClass}
+              value={selectedOption}
+              onChange={(event) => {
+                const value = event.target.value;
+                setSelectedOption(value);
+                if (value === "manual") {
+                  setValue("selectedJournalId", "");
+                  setValue("targetJournal", "");
+                  return;
+                }
+                const record = journalRecords.find((item) => item.id === value);
+                const profile = journalProfiles.find((item) => item.id === value);
+                setValue("selectedJournalId", record?.id ?? "");
+                setValue("targetJournal", record?.name ?? profile?.name ?? "");
+                setValue("manualTargetJournal", "");
+              }}
+            >
+              {journalRecords.map((record) => <option key={record.id} value={record.id}>{record.publisherName} - {record.name}</option>)}
+              {journalProfiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
+              <option value="manual">Manual journal entry</option>
             </select>
+            <input type="hidden" {...register("selectedJournalId")} />
+            <input type="hidden" {...register("targetJournal")} />
+            {selectedJournal ? (
+              <span className="mt-2 block text-xs font-normal leading-5 text-amber-700">
+                {selectedJournal.verificationStatus}; last checked {selectedJournal.lastVerifiedDate}. Needs author confirmation before submission.
+              </span>
+            ) : null}
           </Field>
+          {selectedOption === "manual" ? (
+            <Field label="Manual target journal" error={errors.manualTargetJournal?.message}>
+              <input
+                className={inputClass}
+                placeholder="Enter journal name manually"
+                {...register("manualTargetJournal", {
+                  onChange: (event) => setValue("targetJournal", event.target.value)
+                })}
+              />
+            </Field>
+          ) : null}
           <Field label="Manuscript objective" error={errors.objective?.message}>
             <textarea className={inputClass} rows={4} {...register("objective")} />
           </Field>

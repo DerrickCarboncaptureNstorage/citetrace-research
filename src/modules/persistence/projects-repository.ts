@@ -1,5 +1,6 @@
-import type { AiUseDisclosureRecord, AuditLogEvent, ClaimRiskScore, ContradictionReviewResult, DataValidationResult, DocumentChunk, DraftAgentOutput, EvidenceItem, EvidencePassport, IntegrityReviewResult, JournalComplianceReview, ManuscriptProject, ManuscriptSection, PersistenceResult, RagPipelineStatus, RejectionRiskMapResult, ReproducibilityReviewResult, ReviewerRiskSimulationResult, SourceDocument } from "@/modules/core/types";
+import type { AiUseDisclosureRecord, AuditLogEvent, ClaimRiskScore, ContradictionReviewResult, DataValidationResult, DocumentChunk, DraftAgentOutput, EvidenceItem, EvidencePassport, IntegrityReviewResult, JournalAiPolicyRecord, JournalArticleTypeRecord, JournalComplianceReview, JournalGuidelineSourceRecord, JournalMetadataRecord, JournalRequirementRecord, JournalVerificationLogRecord, ManuscriptProject, ManuscriptSection, PersistenceResult, RagPipelineStatus, RejectionRiskMapResult, ReproducibilityReviewResult, ReviewerRiskSimulationResult, SourceDocument } from "@/modules/core/types";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { journalDatabaseRecords } from "@/modules/journals/database";
 import { initialEvidenceItems, initialManuscriptSections, mockAuditEvents, mockProjects, mockSourceDocuments } from "@/modules/projects/mock-data";
 import { mapAiDisclosure, mapAuditEvent, mapClaimRiskScore, mapContradictionReview, mapDataValidationResult, mapDocumentChunk, mapDraftAgentOutput, mapEvidenceItem, mapEvidencePassport, mapIntegrityReview, mapJournalComplianceIssue, mapJournalComplianceReview, mapProject, mapRagRun, mapRejectionRiskMap, mapReproducibilityReview, mapReviewerRiskSimulation, mapSection, mapSourceDocument } from "./mappers";
 
@@ -63,6 +64,25 @@ export async function getProject(projectId: string): Promise<PersistenceResult<M
   }
 
   return { data: data ? mapProject(data) : null, mode: "supabase" };
+}
+
+export async function listJournalFinderRecords(): Promise<PersistenceResult<JournalMetadataRecord[]>> {
+  const { supabase, notice } = await getSupabaseReadClient();
+  if (!supabase) {
+    return fallback(journalDatabaseRecords, notice);
+  }
+
+  const { data, error } = await supabase
+    .from("journals")
+    .select("*, publishers(name), journal_article_types(*), journal_requirements(*), journal_ai_policies(*), journal_author_guideline_sources(*), journal_verification_logs(*)")
+    .order("journal_name", { ascending: true });
+
+  if (error || !data) {
+    return fallback(journalDatabaseRecords, error?.message ? `Supabase journal database load failed: ${error.message}. Showing safe starter records.` : fallbackNotice);
+  }
+
+  const records = data.map(mapJournalRecordFromSupabase).filter(Boolean) as JournalMetadataRecord[];
+  return { data: records.length > 0 ? records : journalDatabaseRecords, mode: records.length > 0 ? "supabase" : "mock", notice: records.length > 0 ? undefined : "No journal records found in Supabase. Showing safe starter records." };
 }
 
 export async function getProjectWorkspace(projectId: string): Promise<PersistenceResult<{
@@ -224,4 +244,105 @@ function emptyRagPipelineStatus(): RagPipelineStatus {
     embeddingStatus: "Not configured",
     retrievalStatus: "Not configured"
   };
+}
+
+function mapJournalRecordFromSupabase(row: Record<string, unknown>): JournalMetadataRecord | null {
+  const publisher = row.publishers as { name?: string } | null | undefined;
+  const journalId = String(row.id ?? "");
+  const publisherName = publisher?.name ?? "Unknown publisher";
+  if (!journalId || !row.journal_name) return null;
+
+  return {
+    id: journalId,
+    name: String(row.journal_name),
+    publisherId: String(row.publisher_id ?? ""),
+    publisherName,
+    issn: stringOrUndefined(row.issn),
+    eissn: stringOrUndefined(row.eissn),
+    discipline: String(row.discipline ?? "Multidisciplinary"),
+    category: String(row.category ?? "Publisher-level starter profile"),
+    authorGuidelinesUrl: String(row.author_guidelines_url ?? ""),
+    aiPolicyUrl: String(row.ai_policy_url ?? ""),
+    articleTypes: arrayRows(row.journal_article_types).map((item): JournalArticleTypeRecord => ({
+      id: String(item.id ?? crypto.randomUUID()),
+      journalId,
+      name: String(item.article_type ?? ""),
+      notes: String(item.notes ?? ""),
+      sourceUrl: String(item.source_url ?? row.author_guidelines_url ?? ""),
+      lastCheckedDate: String(item.last_checked_date ?? row.last_verified_date ?? ""),
+      verificationStatus: normalizeJournalVerificationStatus(item.verification_status)
+    })),
+    requirements: arrayRows(row.journal_requirements).map((item): JournalRequirementRecord => ({
+      id: String(item.id ?? crypto.randomUUID()),
+      journalId,
+      requirementKey: String(item.requirement_key ?? ""),
+      requirementName: String(item.requirement_name ?? ""),
+      applicability: normalizeRequirementApplicability(item.applicability),
+      details: String(item.details ?? ""),
+      sourceUrl: String(item.source_url ?? row.author_guidelines_url ?? ""),
+      lastCheckedDate: String(item.last_checked_date ?? row.last_verified_date ?? ""),
+      verificationStatus: normalizeJournalVerificationStatus(item.verification_status),
+      confidenceLevel: normalizeJournalConfidence(item.confidence_level)
+    })),
+    aiPolicy: mapJournalAiPolicy(journalId, row),
+    guidelineSources: arrayRows(row.journal_author_guideline_sources).map((item): JournalGuidelineSourceRecord => ({
+      id: String(item.id ?? crypto.randomUUID()),
+      journalId,
+      sourceType: String(item.source_type ?? "Author Guidelines") as JournalGuidelineSourceRecord["sourceType"],
+      title: String(item.title ?? ""),
+      url: String(item.url ?? ""),
+      lastCheckedDate: String(item.last_checked_date ?? row.last_verified_date ?? ""),
+      verificationStatus: normalizeJournalVerificationStatus(item.verification_status),
+      notes: String(item.notes ?? "")
+    })),
+    verificationLogs: arrayRows(row.journal_verification_logs).map((item): JournalVerificationLogRecord => ({
+      id: String(item.id ?? crypto.randomUUID()),
+      journalId,
+      checkedAt: String(item.checked_at ?? row.last_verified_date ?? ""),
+      checkedBy: String(item.checked_by ?? "Unknown"),
+      status: normalizeJournalVerificationStatus(item.status),
+      sourceUrl: String(item.source_url ?? row.author_guidelines_url ?? ""),
+      notes: String(item.notes ?? "")
+    })),
+    referenceStyleNote: String(row.reference_style_note ?? ""),
+    lastVerifiedDate: String(row.last_verified_date ?? ""),
+    verificationStatus: normalizeJournalVerificationStatus(row.verification_status),
+    confidenceLevel: normalizeJournalConfidence(row.confidence_level),
+    needsAuthorConfirmation: Boolean(row.needs_author_confirmation ?? true)
+  };
+}
+
+function mapJournalAiPolicy(journalId: string, row: Record<string, unknown>): JournalAiPolicyRecord {
+  const policyRows = arrayRows(row.journal_ai_policies);
+  const policy = policyRows[0] ?? {};
+  return {
+    id: String(policy.id ?? `${journalId}-ai-policy`),
+    journalId,
+    policyUrl: String(policy.policy_url ?? row.ai_policy_url ?? ""),
+    policySummary: String(policy.policy_summary ?? "AI policy metadata requires author confirmation before submission."),
+    disclosureRequired: normalizeRequirementApplicability(policy.disclosure_required),
+    lastCheckedDate: String(policy.last_checked_date ?? row.last_verified_date ?? ""),
+    verificationStatus: normalizeJournalVerificationStatus(policy.verification_status),
+    confidenceLevel: normalizeJournalConfidence(policy.confidence_level)
+  };
+}
+
+function arrayRows(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value) ? value.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object") : [];
+}
+
+function stringOrUndefined(value: unknown) {
+  return typeof value === "string" && value.trim() ? value : undefined;
+}
+
+function normalizeJournalVerificationStatus(value: unknown) {
+  return value === "Verified" || value === "Needs Author Confirmation" || value === "Outdated" || value === "Unknown" ? value : "Needs Author Confirmation";
+}
+
+function normalizeJournalConfidence(value: unknown) {
+  return value === "High" || value === "Medium" || value === "Low" ? value : "Medium";
+}
+
+function normalizeRequirementApplicability(value: unknown) {
+  return value === "Required" || value === "Recommended" || value === "Varies by Journal" || value === "Not Required" || value === "Unknown" ? value : "Unknown";
 }

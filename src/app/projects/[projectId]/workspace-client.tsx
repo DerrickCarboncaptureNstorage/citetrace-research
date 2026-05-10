@@ -736,7 +736,7 @@ export function WorkspaceClient({
           </div>
           <div>
             {activeTab === "Overview" ? <Overview project={project} profile={currentJournalProfile} checklistItems={checklistItems} issueCount={integrityReview.issues.length} /> : null}
-            {activeTab === "Manuscript Intake" ? <ManuscriptIntakePanel projectId={project.id} sections={sections} sourceDocuments={sourceDocuments} setSourceDocuments={setSourceDocuments} onSaveAcceptedSections={saveSectionsSnapshot} onAudit={addAudit} isPending={isPending} startTransition={startTransition} setStatusMessage={setStatusMessage} persistenceMode={persistenceMode} /> : null}
+            {activeTab === "Manuscript Intake" ? <ManuscriptIntakePanel project={project} sections={sections} sourceDocuments={sourceDocuments} setSourceDocuments={setSourceDocuments} onSaveAcceptedSections={saveSectionsSnapshot} onAudit={addAudit} isPending={isPending} startTransition={startTransition} setStatusMessage={setStatusMessage} persistenceMode={persistenceMode} /> : null}
             {activeTab === "Source Library" ? <SourceLibrary projectId={project.id} sources={sourceDocuments} chunks={documentChunks} setSources={setSourceDocuments} setChunks={setDocumentChunks} onAudit={addAudit} onSave={saveSources} onEmbedSource={embedSource} isSaving={isPending} startTransition={startTransition} setStatusMessage={setStatusMessage} persistenceMode={persistenceMode} /> : null}
             {activeTab === "RAG Pipeline" ? <RagPipelinePanel status={ragPipelineStatus} sourceCount={sourceDocuments.length} chunks={documentChunks} matches={retrievalMatches} contextPacket={contextPacket} onEmbedProject={embedProject} onRunRetrieval={runRetrieval} isPending={isPending} persistenceMode={persistenceMode} /> : null}
             {activeTab === "Evidence Agent" ? <EvidenceAgentPanel matches={retrievalMatches} contextPacket={contextPacket} proposals={evidenceProposals} rejected={rejectedProposalReasons} onRun={runEvidenceProposalGeneration} onUpdate={updateEvidenceProposal} onAccept={acceptEvidenceProposal} onReject={rejectEvidenceProposal} /> : null}
@@ -969,7 +969,7 @@ function Metric({ icon, label, value }: { icon: React.ReactElement; label: strin
 }
 
 function ManuscriptIntakePanel({
-  projectId,
+  project,
   sections,
   sourceDocuments,
   setSourceDocuments,
@@ -980,7 +980,7 @@ function ManuscriptIntakePanel({
   setStatusMessage,
   persistenceMode
 }: {
-  projectId: string;
+  project: ManuscriptProject;
   sections: ManuscriptSection[];
   sourceDocuments: SourceDocument[];
   setSourceDocuments: (sources: SourceDocument[]) => void;
@@ -998,6 +998,15 @@ function ManuscriptIntakePanel({
   const [intakeError, setIntakeError] = useState<string | null>(null);
   const [manualName, setManualName] = useState("Introduction");
   const [manualText, setManualText] = useState("");
+  const [sectionFilter, setSectionFilter] = useState("All");
+  const [selectedSectionIds, setSelectedSectionIds] = useState<string[]>([]);
+  const visibleSections = detectedSections.filter((section) => {
+    if (sectionFilter === "All") return true;
+    if (sectionFilter === "Custom sections") return section.normalizedSectionType === "Custom Section";
+    if (sectionFilter === "Missing expected sections") return section.status === "Missing / Needs Author Review";
+    if (sectionFilter === "Needs Review") return section.status === "Pending Review" || section.authorReviewStatus === "Needs Review";
+    return section.confidence === sectionFilter.replace(" confidence", "");
+  });
 
   const runExtraction = () => {
     const file = fileInputRef.current?.files?.[0];
@@ -1011,11 +1020,13 @@ function ManuscriptIntakePanel({
     const formData = new FormData();
     if (file) formData.set("file", file);
     if (pastedText.trim()) formData.set("manuscriptText", pastedText);
+    formData.set("articleType", project.articleType);
+    formData.set("researchField", project.researchField);
 
     startTransition(async () => {
       try {
         setIntakeError(null);
-        const result = await extractManuscriptIntakeAction(projectId, formData);
+        const result = await extractManuscriptIntakeAction(project.id, formData);
         setStatusMessage(result.message);
         if (result.data) {
           setIntakeResult(result.data);
@@ -1048,14 +1059,18 @@ function ManuscriptIntakePanel({
     }
     const section: DetectedManuscriptSection = {
       id: crypto.randomUUID(),
-      projectId,
+      projectId: project.id,
       originalName: manualName.trim(),
+      originalHeading: manualName.trim(),
       name: manualName.trim(),
+      normalizedSectionType: "Custom Section",
       text: manualText.trim(),
       status: "Pending Review",
       authorReviewStatus: "Needs Review",
       confidence: "High",
       source: "Manual section",
+      extractionBasis: "Manually pasted by the author.",
+      order: detectedSections.length + 1,
       notes: "Manually pasted section. Author review required."
     };
     setDetectedSections([section, ...detectedSections]);
@@ -1077,10 +1092,85 @@ function ManuscriptIntakePanel({
     onAudit("sections extracted", `${accepted.length} accepted extracted section(s) saved as Needs Review.`);
   };
 
+  const bulkAcceptHighConfidence = () => {
+    setDetectedSections(detectedSections.map((section) => section.confidence === "High" && section.text.trim() ? { ...section, status: "Accepted", authorReviewStatus: "Needs Review" } : section));
+    onAudit("sections bulk accepted", "High-confidence extracted sections marked accepted for author review.");
+  };
+
+  const markAllNeedsReview = () => {
+    setDetectedSections(detectedSections.map((section) => ({ ...section, status: section.text.trim() ? "Pending Review" : section.status, authorReviewStatus: "Needs Review" })));
+    onAudit("sections marked needs review", "Extracted sections marked Needs Review.");
+  };
+
+  const rejectSelected = () => {
+    setDetectedSections(detectedSections.map((section) => selectedSectionIds.includes(section.id) ? { ...section, status: "Rejected" } : section));
+    onAudit("section rejected", `${selectedSectionIds.length} selected section(s) rejected from manuscript intake.`);
+    setSelectedSectionIds([]);
+  };
+
+  const moveSection = (id: string, direction: -1 | 1) => {
+    const current = [...detectedSections].sort((a, b) => a.order - b.order);
+    const index = current.findIndex((section) => section.id === id);
+    const nextIndex = index + direction;
+    if (index < 0 || nextIndex < 0 || nextIndex >= current.length) return;
+    [current[index], current[nextIndex]] = [current[nextIndex], current[index]];
+    setDetectedSections(current.map((section, orderIndex) => ({ ...section, order: orderIndex + 1 })));
+  };
+
+  const mergeSelected = () => {
+    const selected = detectedSections.filter((section) => selectedSectionIds.includes(section.id)).sort((a, b) => a.order - b.order);
+    if (selected.length < 2) {
+      setIntakeError("Select at least two sections before merging.");
+      return;
+    }
+    const first = selected[0];
+    const merged: DetectedManuscriptSection = {
+      ...first,
+      id: crypto.randomUUID(),
+      name: selected.map((section) => section.name).join(" / "),
+      originalHeading: selected.map((section) => section.originalHeading ?? section.originalName).join(" / "),
+      normalizedSectionType: selected.every((section) => section.normalizedSectionType === first.normalizedSectionType) ? first.normalizedSectionType : "Custom Section",
+      text: selected.map((section) => section.text).join("\n\n"),
+      confidence: selected.some((section) => section.confidence === "Low") ? "Low" : "Medium",
+      extractionBasis: "Merged manually by the author from selected extracted sections.",
+      warning: "Merged section requires author review.",
+      status: "Pending Review",
+      authorReviewStatus: "Needs Review"
+    };
+    setDetectedSections([merged, ...detectedSections.filter((section) => !selectedSectionIds.includes(section.id))].sort((a, b) => a.order - b.order).map((section, index) => ({ ...section, order: index + 1 })));
+    setSelectedSectionIds([]);
+    onAudit("sections merged", `${selected.length} extracted sections merged for author review.`);
+  };
+
+  const splitSection = (section: DetectedManuscriptSection) => {
+    const parts = section.text.split(/\n{2,}/).map((part) => part.trim()).filter(Boolean);
+    if (parts.length < 2) {
+      setIntakeError("This section does not contain a blank-line split point. Edit manually or paste sections separately.");
+      return;
+    }
+    const splitSections = parts.map((part, index): DetectedManuscriptSection => ({
+      ...section,
+      id: crypto.randomUUID(),
+      name: `${section.name} ${index + 1}`,
+      text: part,
+      confidence: "Low",
+      extractionBasis: "Split manually from an extracted section using blank-line boundaries.",
+      warning: "Split section requires author review.",
+      status: "Pending Review",
+      authorReviewStatus: "Needs Review",
+      order: section.order + index / 10
+    }));
+    setDetectedSections([...detectedSections.filter((item) => item.id !== section.id), ...splitSections].sort((a, b) => a.order - b.order).map((item, index) => ({ ...item, order: index + 1 })));
+    onAudit("section split", `${section.name} split into ${splitSections.length} sections for author review.`);
+  };
+
   return (
     <div className="grid gap-5">
       <Notice title="Manuscript intake boundary" tone="safety">
         Uploaded manuscripts are not submitted to any journal. Extracted sections require author review. ScholaSeal does not guarantee publication or peer-review acceptance.
+      </Notice>
+      <Notice title="Smart extraction boundary" tone="info">
+        Smart extraction structures existing manuscript text. It does not write, submit, verify, or generate the manuscript. No claim extraction or manuscript generation runs during intake.
       </Notice>
 
       {intakeError ? (
@@ -1094,7 +1184,7 @@ function ManuscriptIntakePanel({
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="text-xl font-semibold">Upload or paste manuscript</h2>
-              <p className="mt-1 text-sm text-slate-600">TXT, Markdown, and pasted text are parsed directly. DOCX/PDF extraction is safely gated in the MVP.</p>
+              <p className="mt-1 text-sm text-slate-600">TXT, Markdown, CSV-like text, and pasted text are parsed directly with deterministic smart extraction. DOCX/PDF extraction is safely gated in the MVP.</p>
             </div>
             <Badge tone={persistenceMode === "supabase" ? "good" : "warn"}>{persistenceMode === "supabase" ? "Supabase metadata" : "Demo fallback"}</Badge>
           </div>
@@ -1112,7 +1202,7 @@ function ManuscriptIntakePanel({
             </Field>
           </div>
           <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm text-slate-600">No claim extraction or manuscript generation runs during intake.</p>
+            <p className="text-sm text-slate-600">Guided by article type: {project.articleType}; field profile: {project.researchField}.</p>
             <Button type="button" onClick={runExtraction} disabled={isPending} className="w-full sm:w-auto">
               <FileText className="h-4 w-4" />
               {isPending ? "Extracting..." : "Extract sections"}
@@ -1162,17 +1252,48 @@ function ManuscriptIntakePanel({
               <div><strong className="text-ink">Status:</strong> {intakeResult.status}</div>
               <div><strong className="text-ink">Format:</strong> {intakeResult.format}</div>
               <div><strong className="text-ink">Sections:</strong> {detectedSections.length}</div>
+              <div><strong className="text-ink">High:</strong> {intakeResult.confidenceSummary?.High ?? 0}</div>
+              <div><strong className="text-ink">Medium:</strong> {intakeResult.confidenceSummary?.Medium ?? 0}</div>
+              <div><strong className="text-ink">Low:</strong> {intakeResult.confidenceSummary?.Low ?? 0}</div>
+              <div className="sm:col-span-3"><strong className="text-ink">Citations:</strong> {intakeResult.citationMetadata?.inTextCitationCount ?? 0} pattern(s) detected as metadata only; needs verification.</div>
               {intakeResult.rawReferenceBlock ? <div className="sm:col-span-3"><strong className="text-ink">References:</strong> Raw reference block detected for future DOI lookup.</div> : null}
+              {intakeResult.expectedMissingSections?.length ? <div className="sm:col-span-3"><strong className="text-ink">Missing expected sections:</strong> {intakeResult.expectedMissingSections.map((section) => section.name).join(", ")}</div> : null}
               {intakeResult.warnings.map((warning) => <div key={warning} className="sm:col-span-3"><strong className="text-ink">Warning:</strong> {warning}</div>)}
+            </div>
+          ) : null}
+          {detectedSections.length > 0 ? (
+            <div className="mb-4 grid gap-3 rounded-lg border border-slate-200 bg-white p-3">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+                <Field label="Filter detected sections">
+                  <select className={inputClass} value={sectionFilter} onChange={(event) => setSectionFilter(event.target.value)}>
+                    {["All", "High confidence", "Medium confidence", "Low confidence", "Needs Review", "Custom sections", "Missing expected sections"].map((value) => <option key={value}>{value}</option>)}
+                  </select>
+                </Field>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="secondary" onClick={bulkAcceptHighConfidence}>Accept high confidence</Button>
+                  <Button type="button" variant="secondary" onClick={markAllNeedsReview}>Mark all Needs Review</Button>
+                  <Button type="button" variant="secondary" onClick={mergeSelected}>Merge selected</Button>
+                  <Button type="button" variant="subtle" onClick={rejectSelected} disabled={selectedSectionIds.length === 0}>Reject selected</Button>
+                </div>
+              </div>
+              <p className="text-sm text-slate-600">Outline order is preserved from the manuscript where possible. Missing expected sections are flags only; ScholaSeal does not generate their text.</p>
             </div>
           ) : null}
           {detectedSections.length === 0 ? (
             <EmptyState title="No detected manuscript sections yet" description="Upload or paste manuscript text, or add a section manually. DOCX/PDF extraction returns a safe not-configured notice in the MVP." />
           ) : (
             <div className="grid gap-4">
-              {detectedSections.map((section) => (
+              {visibleSections.map((section) => (
                 <div key={section.id} className="rounded-lg border border-slate-200 bg-white p-4">
                   <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                    <label className="flex items-center gap-2 text-sm font-medium text-slate-600">
+                      <input
+                        type="checkbox"
+                        checked={selectedSectionIds.includes(section.id)}
+                        onChange={(event) => setSelectedSectionIds(event.target.checked ? [...selectedSectionIds, section.id] : selectedSectionIds.filter((id) => id !== section.id))}
+                      />
+                      Select
+                    </label>
                     <div className="grid flex-1 gap-3 sm:grid-cols-[0.4fr_1fr]">
                       <Field label="Section name">
                         <input className={inputClass} value={section.name} onChange={(event) => updateSection(section.id, { name: event.target.value })} />
@@ -1185,9 +1306,19 @@ function ManuscriptIntakePanel({
                       <Badge tone={section.status === "Accepted" ? "good" : section.status === "Rejected" ? "danger" : "warn"}>{section.status}</Badge>
                       <Badge tone="info">{section.authorReviewStatus}</Badge>
                       <Badge tone="neutral">{section.confidence} confidence</Badge>
+                      <Badge tone={section.normalizedSectionType === "Custom Section" ? "warn" : "info"}>{section.normalizedSectionType}</Badge>
                     </div>
                   </div>
+                  <div className="mt-3 grid gap-2 rounded-md border border-slate-100 bg-slate-50 p-3 text-xs leading-5 text-slate-600 sm:grid-cols-2">
+                    <div><strong className="text-ink">Original heading:</strong> {section.originalHeading || section.originalName || "None detected"}</div>
+                    <div><strong className="text-ink">Order:</strong> {section.order}</div>
+                    <div className="sm:col-span-2"><strong className="text-ink">Extraction basis:</strong> {section.extractionBasis}</div>
+                    {section.warning ? <div className="sm:col-span-2"><strong className="text-ink">Warning:</strong> {section.warning}</div> : null}
+                  </div>
                   <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:justify-end">
+                    <Button type="button" variant="subtle" onClick={() => moveSection(section.id, -1)}>Move up</Button>
+                    <Button type="button" variant="subtle" onClick={() => moveSection(section.id, 1)}>Move down</Button>
+                    <Button type="button" variant="secondary" onClick={() => splitSection(section)}>Split</Button>
                     <Button type="button" variant="subtle" onClick={() => {
                       updateSection(section.id, { status: "Rejected" });
                       onAudit("section rejected", `${section.name} rejected from manuscript intake.`);
