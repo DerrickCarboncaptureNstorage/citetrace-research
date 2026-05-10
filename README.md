@@ -44,13 +44,38 @@ Copy `.env.example` to `.env.local` and fill in local Supabase values when ready
 NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_ANON_KEY=
 SUPABASE_SERVICE_ROLE_KEY=
+NEXT_PUBLIC_SITE_URL=http://localhost:3000
+NEXT_PUBLIC_VERCEL_URL=
 OPENAI_API_KEY=
 OPENAI_BASE_URL=https://api.openai.com/v1
 OPENAI_EMBEDDING_MODEL=text-embedding-3-small
 OPENAI_DRAFTING_MODEL=
 ```
 
-Do not commit real secrets.
+Do not commit real secrets. `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` are required for production Supabase Auth and persistence. If either value is missing, ScholaSeal intentionally runs in safe demo fallback mode with visible notices. `OPENAI_API_KEY` and `OPENAI_DRAFTING_MODEL` are optional; without them, provider-backed drafting is not enabled and the app does not fake manuscript text.
+
+## Deployment
+
+See [DEPLOYMENT.md](./DEPLOYMENT.md) for the production deployment checklist.
+
+Vercel settings:
+
+```text
+Framework preset: Next.js
+Install command: npm install
+Build command: npm run build
+Output directory: default / blank
+```
+
+Production Supabase requirements:
+
+- apply migrations in the documented order
+- enable the `vector` extension for pgvector retrieval support
+- configure Supabase Auth Site URL and Redirect URLs for local, preview, and production domains
+- verify the private `source-documents` Storage bucket and policies
+- verify RLS policies with a normal authenticated user
+
+Demo mode remains safe when Supabase env vars are absent. Production mode requires Supabase env vars and an authenticated user for persisted project workspaces.
 
 ## Supabase Persistence
 
