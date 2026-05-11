@@ -508,10 +508,13 @@ export async function extractManuscriptIntakeAction(projectId: string, formData:
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown manuscript intake error";
+    const requestFailed = /failed to fetch|networkerror|body|payload|request|storage|fetch/i.test(message);
     return {
       ok: false,
       mode: "mock",
-      message: `Manuscript intake failed safely: ${message}. Uploaded manuscripts are not submitted to any journal.`
+      message: requestFailed
+        ? `The upload request failed. Check file size, local server status, and storage policies. Details: ${message}. Uploaded manuscripts are not submitted to any journal.`
+        : `Manuscript intake failed safely: ${message}. Uploaded manuscripts are not submitted to any journal.`
     };
   }
 }

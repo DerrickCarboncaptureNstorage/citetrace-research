@@ -106,6 +106,9 @@ const tabDescriptions: Record<Tab, string> = {
 };
 
 const inputClass = "w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-mineral focus:ring-2 focus:ring-cyan-100";
+export const manuscriptUploadLimitBytes = 15 * 1024 * 1024;
+export const manuscriptUploadLimitLabel = "15 MB";
+export const manuscriptUploadRequestFailureMessage = "The upload request failed. Check file size, local server status, and storage policies.";
 
 export function WorkspaceClient({
   project,
@@ -1018,6 +1021,13 @@ function ManuscriptIntakePanel({
       return;
     }
 
+    if (file && !validateManuscriptUploadSize(file)) {
+      const message = `File is too large for Manuscript Intake. Maximum supported upload is ${manuscriptUploadLimitLabel}. Paste extracted text manually or upload a smaller DOCX/TXT/Markdown/PDF file.`;
+      setIntakeError(message);
+      setStatusMessage(message);
+      return;
+    }
+
     const formData = new FormData();
     if (file) formData.set("file", file);
     if (pastedText.trim()) formData.set("manuscriptText", pastedText);
@@ -1041,7 +1051,10 @@ function ManuscriptIntakePanel({
         if (!result.ok) setIntakeError(result.message);
       } catch (error) {
         const message = error instanceof Error ? error.message : "Unknown manuscript intake error";
-        const safeMessage = `Manuscript intake failed safely: ${message}. Uploaded manuscripts are not submitted to any journal.`;
+        const requestFailed = /failed to fetch|networkerror|load failed|body|payload|request/i.test(message);
+        const safeMessage = requestFailed
+          ? `${manuscriptUploadRequestFailureMessage} Details: ${message}. Uploaded manuscripts are not submitted to any journal.`
+          : `Manuscript intake failed safely: ${message}. Uploaded manuscripts are not submitted to any journal.`;
         setIntakeError(safeMessage);
         setStatusMessage(safeMessage);
         onAudit("extraction failed", safeMessage);
@@ -1214,7 +1227,18 @@ function ManuscriptIntakePanel({
                 className="mt-4 block w-full text-sm text-slate-700 file:mr-4 file:rounded-md file:border-0 file:bg-ink file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white"
                 type="file"
                 accept=".docx,.pdf,.txt,.md,.markdown,.doc,text/plain,text/markdown,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                onChange={(event) => setSelectedUpload(describeManuscriptUpload(event.target.files?.[0]))}
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  const description = describeManuscriptUpload(file);
+                  setSelectedUpload(description);
+                  if (file && !validateManuscriptUploadSize(file)) {
+                    const message = `File is too large for Manuscript Intake. Maximum supported upload is ${manuscriptUploadLimitLabel}. Paste extracted text manually or upload a smaller DOCX/TXT/Markdown/PDF file.`;
+                    setIntakeError(message);
+                    setStatusMessage(message);
+                  } else if (description) {
+                    setIntakeError(null);
+                  }
+                }}
               />
               {selectedUpload ? (
                 <div className="mt-3 rounded-md border border-slate-200 bg-white p-3 text-sm text-slate-700">
@@ -1870,23 +1894,28 @@ function isDocxUpload(file: File) {
 
 function describeManuscriptUpload(file?: File | null) {
   if (!file) return null;
+  const sizeWarning = validateManuscriptUploadSize(file) ? undefined : `File exceeds the ${manuscriptUploadLimitLabel} Server Action upload limit. Choose a smaller file or paste extracted text manually.`;
   const name = file.name.toLowerCase();
   if (name.endsWith(".docx") || file.type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
-    return { name: file.name, type: file.type || "DOCX", support: "DOCX extraction supported", warning: "Extracts plain text and heading cues only; Word styling is not preserved." };
+    return { name: file.name, type: file.type || "DOCX", support: "DOCX extraction supported", warning: sizeWarning ?? "Extracts plain text and heading cues only; Word styling is not preserved." };
   }
   if (name.endsWith(".txt") || file.type.startsWith("text/plain")) {
-    return { name: file.name, type: file.type || "TXT", support: "TXT extraction supported" };
+    return { name: file.name, type: file.type || "TXT", support: "TXT extraction supported", warning: sizeWarning };
   }
   if (name.endsWith(".md") || name.endsWith(".markdown") || file.type.includes("markdown")) {
-    return { name: file.name, type: file.type || "Markdown", support: "Markdown extraction supported", warning: "Markdown headings are preserved as section cues." };
+    return { name: file.name, type: file.type || "Markdown", support: "Markdown extraction supported", warning: sizeWarning ?? "Markdown headings are preserved as section cues." };
   }
   if (name.endsWith(".pdf") || file.type === "application/pdf") {
-    return { name: file.name, type: file.type || "PDF", support: "PDF selectable text extraction supported", warning: "Scanned/image-only PDFs are not OCR processed and may return no selectable text." };
+    return { name: file.name, type: file.type || "PDF", support: "PDF selectable text extraction supported", warning: sizeWarning ?? "Scanned/image-only PDFs are not OCR processed and may return no selectable text." };
   }
   if (name.endsWith(".doc") || file.type === "application/msword") {
-    return { name: file.name, type: file.type || "DOC", support: "Unsupported", warning: "Legacy DOC extraction is not supported. Upload DOCX/TXT/Markdown or paste extracted text manually." };
+    return { name: file.name, type: file.type || "DOC", support: "Unsupported", warning: sizeWarning ?? "Legacy DOC extraction is not supported. Upload DOCX/TXT/Markdown or paste extracted text manually." };
   }
-  return { name: file.name, type: file.type || "Unknown", support: "Unsupported", warning: "Unsupported file type. Paste extracted text manually or upload DOCX/TXT/Markdown/PDF." };
+  return { name: file.name, type: file.type || "Unknown", support: "Unsupported", warning: sizeWarning ?? "Unsupported file type. Paste extracted text manually or upload DOCX/TXT/Markdown/PDF." };
+}
+
+export function validateManuscriptUploadSize(file: Pick<File, "size">) {
+  return file.size <= manuscriptUploadLimitBytes;
 }
 
 function mergeAcceptedSections(existing: ManuscriptSection[], accepted: DetectedManuscriptSection[]) {
