@@ -8,7 +8,7 @@ import { CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
 import { Notice } from "@/components/ui/notice";
-import { researchFieldProfiles } from "@/modules/fields/profiles";
+import { researchCategoryProfiles } from "@/modules/categories/profiles";
 import { journalProfiles } from "@/modules/journals/profiles";
 import type { JournalMetadataRecord } from "@/modules/core/types";
 import { createProjectAction } from "@/modules/persistence/actions";
@@ -36,6 +36,7 @@ export function NewProjectForm({ journalRecords, journalNotice }: { journalRecor
       uploadedSourceAvailability: "No",
       dataAvailability: "No",
       articleType: "Research article",
+      researchCategory: researchCategoryProfiles[0].name,
       targetJournal: firstJournal?.name ?? journalProfiles[2].name,
       selectedJournalId: firstJournal?.id ?? ""
     }
@@ -85,11 +86,14 @@ export function NewProjectForm({ journalRecords, journalNotice }: { journalRecor
             <input className={inputClass} {...register("title")} />
           </Field>
           <div className="grid gap-5 md:grid-cols-2">
-            <Field label="Research field profile" error={errors.researchField?.message}>
-              <select className={inputClass} {...register("researchField")}>
+            <Field label="Research Category" error={errors.researchCategory?.message}>
+              <select className={inputClass} {...register("researchCategory")}>
                 <option value="">Select</option>
-                {researchFieldProfiles.map((profile) => <option key={profile.id}>{profile.name}</option>)}
+                {researchCategoryProfiles.map((profile) => <option key={profile.id}>{profile.name}</option>)}
               </select>
+              <span className="mt-1 block text-xs font-normal leading-5 text-slate-500">
+                Specialist discipline packs can be expanded later; MVP checks use generic category-level guidance only.
+              </span>
             </Field>
             <Field label="Article type" error={errors.articleType?.message}>
               <select className={inputClass} {...register("articleType")}>

@@ -17,6 +17,7 @@ describe("NewProjectForm journal selector", () => {
 
     expect(screen.getByText(/Elsevier - Elsevier publisher-level journal requirements/)).toBeInTheDocument();
     expect(screen.getByText(/Journal rules require author confirmation against the current journal guide before submission/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Research Category/)).toBeInTheDocument();
   });
 
   it("falls back safely when no journal database records are provided", () => {

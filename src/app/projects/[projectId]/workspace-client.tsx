@@ -11,6 +11,7 @@ import {
   Database,
   Eye,
   FileArchive,
+  FileCheck2,
   FileDown,
   FileText,
   FileUp,
@@ -34,6 +35,9 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { MetricCard, ScoreCard } from "@/components/ui/enterprise";
 import { Notice } from "@/components/ui/notice";
 import { cn, formatDate } from "@/lib/utils";
+import { calculateManuscriptRiskScore, type ManuscriptRiskScore } from "@/modules/assurance/manuscript-risk";
+import { buildClaimAuditIssues, type ClaimAuditIssue } from "@/modules/assurance/claim-audit";
+import { getResearchCategoryProfile } from "@/modules/categories/profiles";
 import type { AiDisclosureAnswers, AiDisclosureStatus, AiUseDisclosureRecord, AuditLogEvent, ChecklistItem, ClaimRiskLevel, ClaimRiskScore, ComplianceStatus, ContradictionReviewResult, ContradictionStatus, DataValidationResult, DataValidationStatus, DetectedManuscriptSection, DocumentChunk, DraftAgentOutput, DraftReadinessStatus, DraftSection, EvidenceItem, EvidencePassport, EvidencePassportAudience, EvidenceProposal, IntegrityCategory, IntegrityReviewResult, IssueSeverity, JournalComplianceReview, JournalMetadataRecord, ManuscriptIntakeResult, ManuscriptProject, RagPipelineStatus, RejectionRiskCategory, RejectionRiskMapResult, RejectionRiskStatus, ReproducibilityCategory, ReproducibilityReviewResult, ResearchIntegrityExportPack, ReviewerRiskCategory, ReviewerRiskSimulationResult, RetrievalMatch, SourceGroundedContextPacket, ManuscriptSection, PersistenceMode, ReviewStatus, SourceDocument, SourceIngestionStatus, SourceType, SourceVerificationStatus } from "@/modules/core/types";
 import { runEvidenceAgent, proposalToEvidenceItem, validateEvidenceProposal } from "@/modules/agents/evidence-agent";
 import { runIntegrityAgentReview } from "@/modules/integrity/integrity-checker";
@@ -51,9 +55,9 @@ import { appendAuditLogAction, extractManuscriptIntakeAction, generateEmbeddings
 const workspaceNavGroups = [
   { label: "Project", tabs: ["Overview", "Manuscript Intake", "Manuscript Sections", "Drafting Agent", "Audit Log"] },
   { label: "Sources & Retrieval", tabs: ["Source Library", "RAG Pipeline", "Evidence Agent"] },
-  { label: "Evidence & Claims", tabs: ["Evidence Matrix", "Data Validator", "Contradictions"] },
+  { label: "Evidence & Claims", tabs: ["Evidence Matrix", "Claim Audit", "Data Validator", "Contradictions"] },
   { label: "Compliance & Review", tabs: ["AI Disclosure", "Journal Finder", "Journal Compliance", "Journal Checklist", "Reproducibility", "Integrity Review", "Reviewer Risk", "Rejection Risk"] },
-  { label: "Export & Assurance", tabs: ["Evidence Passport", "Export Pack"] }
+  { label: "Export & Assurance", tabs: ["Evidence Passport", "Export Pack", "Seal Report"] }
 ] as const;
 type Tab = (typeof workspaceNavGroups)[number]["tabs"][number];
 
@@ -69,6 +73,7 @@ const tabIcons: Record<Tab, React.ComponentType<{ className?: string }>> = {
   "Journal Compliance": ClipboardCheck,
   "Journal Checklist": ListChecks,
   "Evidence Matrix": TableProperties,
+  "Claim Audit": FileCheck2,
   "Data Validator": Database,
   Contradictions: AlertTriangle,
   "Manuscript Sections": FileText,
@@ -78,6 +83,7 @@ const tabIcons: Record<Tab, React.ComponentType<{ className?: string }>> = {
   "Rejection Risk": AlertTriangle,
   "Evidence Passport": FileArchive,
   "Export Pack": FileDown,
+  "Seal Report": FileArchive,
   "Audit Log": History
 };
 
@@ -93,6 +99,7 @@ const tabDescriptions: Record<Tab, string> = {
   "Journal Compliance": "Deterministic review against selected journal profile requirements.",
   "Journal Checklist": "Checklist view of profile-driven journal preparation items.",
   "Evidence Matrix": "Manual claim-to-source evidence table and claim risk scoring.",
+  "Claim Audit": "Manuscript claim-checking workflow for unsupported, weak, and incomplete claim evidence.",
   "Data Validator": "Deterministic data-to-claim support and traceability checks.",
   Contradictions: "Contradiction-risk and balance guidance from available evidence.",
   "Manuscript Sections": "Section editor, author review status, and unsupported claim counts.",
@@ -102,6 +109,7 @@ const tabDescriptions: Record<Tab, string> = {
   "Rejection Risk": "Pre-submission desk and reviewer rejection risk guidance.",
   "Evidence Passport": "Claim-to-source audit report for project assurance.",
   "Export Pack": "Print-ready research integrity support document.",
+  "Seal Report": "Export-ready manuscript readiness report foundation.",
   "Audit Log": "Chronological record of project, evidence, review, and export actions."
 };
 
@@ -193,6 +201,9 @@ export function WorkspaceClient({
 
   const currentJournalProfile = useMemo(() => selectedJournalRecord ? journalRecordToProfile(selectedJournalRecord) : journalProfiles.find((item) => item.id === complianceProfileId) ?? profile, [complianceProfileId, profile, selectedJournalRecord]);
   const checklistItems = useMemo(() => buildJournalChecklist(currentJournalProfile, sections), [currentJournalProfile, sections]);
+  const researchCategoryProfile = useMemo(() => getResearchCategoryProfile(project.researchCategory ?? project.researchField), [project.researchCategory, project.researchField]);
+  const manuscriptRiskScore = useMemo(() => calculateManuscriptRiskScore({ evidenceItems, sections, checklistItems }), [evidenceItems, sections, checklistItems]);
+  const claimAuditIssues = useMemo(() => buildClaimAuditIssues(evidenceItems), [evidenceItems]);
   const ragPipelineStatus = useMemo(() => deriveRagPipelineStatus(initialRagPipelineStatus, sourceDocuments, documentChunks), [initialRagPipelineStatus, sourceDocuments, documentChunks]);
 
   const addAudit = (action: string, details: string, persist = true) => {
@@ -738,7 +749,7 @@ export function WorkspaceClient({
             </div>
           </div>
           <div>
-            {activeTab === "Overview" ? <Overview project={project} profile={currentJournalProfile} checklistItems={checklistItems} issueCount={integrityReview.issues.length} /> : null}
+            {activeTab === "Overview" ? <Overview project={project} profile={currentJournalProfile} checklistItems={checklistItems} issueCount={integrityReview.issues.length} researchCategoryProfile={researchCategoryProfile} manuscriptRiskScore={manuscriptRiskScore} /> : null}
             {activeTab === "Manuscript Intake" ? <ManuscriptIntakePanel project={project} sections={sections} sourceDocuments={sourceDocuments} setSourceDocuments={setSourceDocuments} onSaveAcceptedSections={saveSectionsSnapshot} onAudit={addAudit} isPending={isPending} startTransition={startTransition} setStatusMessage={setStatusMessage} persistenceMode={persistenceMode} /> : null}
             {activeTab === "Source Library" ? <SourceLibrary projectId={project.id} sources={sourceDocuments} chunks={documentChunks} setSources={setSourceDocuments} setChunks={setDocumentChunks} onAudit={addAudit} onSave={saveSources} onEmbedSource={embedSource} isSaving={isPending} startTransition={startTransition} setStatusMessage={setStatusMessage} persistenceMode={persistenceMode} /> : null}
             {activeTab === "RAG Pipeline" ? <RagPipelinePanel status={ragPipelineStatus} sourceCount={sourceDocuments.length} chunks={documentChunks} matches={retrievalMatches} contextPacket={contextPacket} onEmbedProject={embedProject} onRunRetrieval={runRetrieval} isPending={isPending} persistenceMode={persistenceMode} /> : null}
@@ -749,15 +760,17 @@ export function WorkspaceClient({
             {activeTab === "Journal Compliance" ? <JournalCompliancePanel profileId={complianceProfileId} selectedRecord={selectedJournalRecord} review={complianceReview} aiDisclosure={aiDisclosure} isPending={isPending} onProfileChange={changeComplianceProfile} onRun={runComplianceReview} onUpdateIssue={updateComplianceIssue} /> : null}
             {activeTab === "Journal Checklist" ? <JournalChecklist items={checklistItems} /> : null}
             {activeTab === "Evidence Matrix" ? <EvidenceMatrix items={evidenceItems} claimRiskScores={claimRiskScores} setItems={setEvidenceItems} onAudit={addAudit} onSave={saveEvidence} onScoreClaims={runClaimRiskScoring} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
+            {activeTab === "Claim Audit" ? <ClaimAuditPanel issues={claimAuditIssues} evidenceItems={evidenceItems} manuscriptRiskScore={manuscriptRiskScore} /> : null}
             {activeTab === "Data Validator" ? <DataValidatorPanel result={dataValidationResult} onRun={runDataValidation} isPending={isPending} /> : null}
             {activeTab === "Contradictions" ? <ContradictionsPanel review={contradictionReview} onRun={runContradictions} isPending={isPending} /> : null}
             {activeTab === "Manuscript Sections" ? <SectionEditor sections={sections} setSections={setSections} onAudit={addAudit} onSave={saveSections} isSaving={isPending} persistenceMode={persistenceMode} /> : null}
             {activeTab === "Reproducibility" ? <ReproducibilityPanel review={reproducibilityReview} fieldProfile={getResearchFieldProfile(project.researchField)} onRun={runReproducibilityReview} isPending={isPending} /> : null}
-            {activeTab === "Integrity Review" ? <IntegrityReview review={integrityReview} onRun={runIntegrityReview} isPending={isPending} /> : null}
+            {activeTab === "Integrity Review" ? <IntegrityReview review={integrityReview} researchCategoryProfile={researchCategoryProfile} manuscriptRiskScore={manuscriptRiskScore} onRun={runIntegrityReview} isPending={isPending} /> : null}
             {activeTab === "Reviewer Risk" ? <ReviewerRiskPanel review={reviewerRiskSimulation} onRun={runReviewerRisk} isPending={isPending} /> : null}
             {activeTab === "Rejection Risk" ? <RejectionRiskPanel map={rejectionRiskMap} onRun={runRejectionRiskMap} isPending={isPending} /> : null}
             {activeTab === "Evidence Passport" ? <EvidencePassportPanel passport={evidencePassport} claimRiskScores={claimRiskScores} onGenerate={generatePassport} isPending={isPending} /> : null}
             {activeTab === "Export Pack" ? <ExportPackPanel pack={exportPack} onPreview={previewExportPack} onPrint={printExportPack} onCopy={copyExportPackSummary} /> : null}
+            {activeTab === "Seal Report" ? <SealReportPanel project={project} researchCategoryProfile={researchCategoryProfile} manuscriptRiskScore={manuscriptRiskScore} evidenceItems={evidenceItems} checklistItems={checklistItems} auditEvents={auditEvents} /> : null}
             {activeTab === "Audit Log" ? <AuditLog events={auditEvents} /> : null}
           </div>
         </section>
@@ -916,7 +929,21 @@ function WorkspaceReadinessRail({
   );
 }
 
-function Overview({ project, profile, checklistItems, issueCount }: { project: ManuscriptProject; profile: JournalProfile; checklistItems: ChecklistItem[]; issueCount: number }) {
+function Overview({
+  project,
+  profile,
+  checklistItems,
+  issueCount,
+  researchCategoryProfile,
+  manuscriptRiskScore
+}: {
+  project: ManuscriptProject;
+  profile: JournalProfile;
+  checklistItems: ChecklistItem[];
+  issueCount: number;
+  researchCategoryProfile: ReturnType<typeof getResearchCategoryProfile>;
+  manuscriptRiskScore: ManuscriptRiskScore;
+}) {
   const missingChecklistItems = checklistItems.filter((item) => item.status === "Missing").length;
 
   return (
@@ -933,12 +960,15 @@ function Overview({ project, profile, checklistItems, issueCount }: { project: M
         </CardHeader>
         <CardBody>
           <div className="grid gap-3 text-sm text-slate-700">
-            <div><strong className="text-ink">Research field profile:</strong> {project.researchField}</div>
+            <div><strong className="text-ink">Research category:</strong> {researchCategoryProfile.name}</div>
             <div><strong className="text-ink">Article type:</strong> {project.articleType}</div>
             <div><strong className="text-ink">Target journal:</strong> {project.targetJournal}</div>
             <div><strong className="text-ink">Updated:</strong> {formatDate(project.updatedAt)}</div>
             <div className="flex flex-wrap gap-2">{project.keywords.map((keyword) => <Badge key={keyword}>{keyword}</Badge>)}</div>
           </div>
+          <Notice title="Universal category profile" tone="info" className="mt-5">
+            {researchCategoryProfile.description} Category guidance is generic and does not create scientific facts, journal rules, or manuscript claims.
+          </Notice>
         </CardBody>
       </Card>
       <Card>
@@ -948,6 +978,7 @@ function Overview({ project, profile, checklistItems, issueCount }: { project: M
         </CardHeader>
         <CardBody>
           <div className="grid gap-4">
+            <Metric icon={<Gauge className="h-4 w-4" />} label="Manuscript Risk Score" value={`${manuscriptRiskScore.score}/100`} />
             <Metric icon={<ListChecks className="h-4 w-4" />} label="Checklist items" value={String(checklistItems.length)} />
             <Metric icon={<AlertTriangle className="h-4 w-4" />} label="Missing checklist items" value={String(missingChecklistItems)} />
             <Metric icon={<ShieldCheck className="h-4 w-4" />} label="Deterministic issues" value={String(issueCount)} />
@@ -958,6 +989,33 @@ function Overview({ project, profile, checklistItems, issueCount }: { project: M
           </Notice>
         </CardBody>
       </Card>
+      <Card className="lg:col-span-2">
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Research category profile</h2>
+          <p className="mt-1 text-sm text-slate-600">Starter category-level guidance for manuscript assurance. Specialist discipline packs can be expanded later.</p>
+        </CardHeader>
+        <CardBody>
+          <div className="grid gap-4 md:grid-cols-2">
+            <ProfileList title="Common article types" items={researchCategoryProfile.commonArticleTypes} />
+            <ProfileList title="Typical manuscript sections" items={researchCategoryProfile.typicalManuscriptSections} />
+            <ProfileList title="Common evidence types" items={researchCategoryProfile.commonEvidenceTypes} />
+            <ProfileList title="Common integrity risks" items={researchCategoryProfile.commonIntegrityRisks} tone="warn" />
+            <ProfileList title="Journal compliance concerns" items={researchCategoryProfile.commonJournalComplianceConcerns} />
+            <ProfileList title="Author warnings" items={researchCategoryProfile.recommendedAuthorWarnings} tone="safety" />
+          </div>
+        </CardBody>
+      </Card>
+    </div>
+  );
+}
+
+function ProfileList({ title, items, tone = "info" }: { title: string; items: string[]; tone?: "info" | "warn" | "safety" }) {
+  return (
+    <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+      <h3 className="text-sm font-semibold text-ink">{title}</h3>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {items.map((item) => <Badge key={item} tone={tone === "warn" ? "warn" : tone === "safety" ? "danger" : "info"}>{item}</Badge>)}
+      </div>
     </div>
   );
 }
@@ -3017,6 +3075,86 @@ function EvidenceMatrix({
   );
 }
 
+function ClaimAuditPanel({
+  issues,
+  evidenceItems,
+  manuscriptRiskScore
+}: {
+  issues: ClaimAuditIssue[];
+  evidenceItems: EvidenceItem[];
+  manuscriptRiskScore: ManuscriptRiskScore;
+}) {
+  const [severityFilter, setSeverityFilter] = useState<IssueSeverity | "All">("All");
+  const visibleIssues = issues.filter((issue) => severityFilter === "All" || issue.severity === severityFilter);
+  const unsupportedCount = evidenceItems.filter((item) => item.claim.trim() && item.evidenceStrength === "Unsupported").length;
+  const weakCount = evidenceItems.filter((item) => item.claim.trim() && item.evidenceStrength === "Weak").length;
+  const missingMetadataCount = evidenceItems.filter((item) => item.claim.trim() && (!item.doiOrUrl.trim() || !item.sourceTitle.trim() || !item.authors.trim() || !item.year.trim())).length;
+
+  return (
+    <div className="grid gap-5">
+      <Notice title="Claim Audit is deterministic guidance only" tone="warning">
+        Claim Audit checks existing evidence rows for unsupported claims, weak evidence, missing source metadata, and author-review gaps. It does not generate claims or evaluate scientific truth.
+      </Notice>
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h2 className="flex items-center gap-2 text-xl font-semibold"><FileCheck2 className="h-5 w-5 text-mineral" /> Claim Audit</h2>
+              <p className="mt-1 text-sm text-slate-600">Manuscript claim-checking workflow powered by the CiteTrace evidence traceability engine.</p>
+            </div>
+            <Badge tone={riskLevelTone(manuscriptRiskScore.level)}>Manuscript risk: {manuscriptRiskScore.level} ({manuscriptRiskScore.score})</Badge>
+          </div>
+        </CardHeader>
+        <CardBody>
+          <div className="grid gap-3 sm:grid-cols-4">
+            <SeverityMetric label="Unsupported" value={unsupportedCount} tone="danger" />
+            <SeverityMetric label="Weak evidence" value={weakCount} tone="warn" />
+            <SeverityMetric label="Missing metadata" value={missingMetadataCount} tone="warn" />
+            <SeverityMetric label="Audit issues" value={issues.length} tone={issues.length > 0 ? "danger" : "neutral"} />
+          </div>
+          <div className="mt-5">
+            <Field label="Severity filter">
+              <select className={inputClass} value={severityFilter} onChange={(event) => setSeverityFilter(event.target.value as IssueSeverity | "All")}>
+                {["All", "Critical", "High", "Medium", "Low"].map((value) => <option key={value}>{value}</option>)}
+              </select>
+            </Field>
+          </div>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Claim-level issues</h2>
+          <p className="mt-1 text-sm text-slate-600">Recommended fixes are based only on the current Evidence Matrix fields.</p>
+        </CardHeader>
+        <CardBody>
+          {visibleIssues.length === 0 ? (
+            <EmptyState title="No claim audit issues match this filter" description={issues.length === 0 ? "No deterministic Claim Audit issues were found. Author verification is still required." : "Adjust the severity filter to view more issues."} />
+          ) : (
+            <div className="grid gap-3">
+              {visibleIssues.sort((a, b) => severityRank(b.severity) - severityRank(a.severity)).map((issue) => (
+                <article key={issue.id} className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                      <h3 className="font-semibold text-ink">{issue.issueTitle}</h3>
+                      <p className="mt-1 text-sm leading-6 text-slate-600">{issue.explanation}</p>
+                    </div>
+                    <Badge tone={issue.severity === "Critical" || issue.severity === "High" ? "danger" : issue.severity === "Medium" ? "warn" : "neutral"}>{issue.severity}</Badge>
+                  </div>
+                  <div className="mt-3 rounded-md border border-slate-200 bg-white p-3 text-sm leading-6 text-slate-700">
+                    <div><strong className="text-ink">Claim:</strong> {issue.claimText}</div>
+                    <div><strong className="text-ink">Recommended fix:</strong> {issue.recommendedFix}</div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </CardBody>
+      </Card>
+    </div>
+  );
+}
+
 function DataValidatorPanel({ result, onRun, isPending }: { result?: DataValidationResult; onRun: () => void; isPending: boolean }) {
   const [severityFilter, setSeverityFilter] = useState<IssueSeverity | "All">("All");
   const [statusFilter, setStatusFilter] = useState<DataValidationStatus | "All">("All");
@@ -3639,7 +3777,19 @@ function ReproducibilityPanel({ review, fieldProfile, onRun, isPending }: { revi
   );
 }
 
-function IntegrityReview({ review, onRun, isPending }: { review: IntegrityReviewResult; onRun: () => void; isPending: boolean }) {
+function IntegrityReview({
+  review,
+  researchCategoryProfile,
+  manuscriptRiskScore,
+  onRun,
+  isPending
+}: {
+  review: IntegrityReviewResult;
+  researchCategoryProfile: ReturnType<typeof getResearchCategoryProfile>;
+  manuscriptRiskScore: ManuscriptRiskScore;
+  onRun: () => void;
+  isPending: boolean;
+}) {
   const [severityFilter, setSeverityFilter] = useState<IssueSeverity | "All">("All");
   const [categoryFilter, setCategoryFilter] = useState<IntegrityCategory | "All">("All");
   const issues = review.issues.filter((issue) => (
@@ -3686,6 +3836,45 @@ function IntegrityReview({ review, onRun, isPending }: { review: IntegrityReview
             <SeverityMetric label="High" value={review.severitySummary.High} tone="danger" />
             <SeverityMetric label="Medium" value={review.severitySummary.Medium} tone="warn" />
             <SeverityMetric label="Low" value={review.severitySummary.Low} tone="neutral" />
+          </div>
+          <div className="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone={riskLevelTone(manuscriptRiskScore.level)}>Manuscript Risk Score: {manuscriptRiskScore.score}/100</Badge>
+              <Badge tone="info">{researchCategoryProfile.name}</Badge>
+            </div>
+            <p className="mt-2 text-sm leading-6 text-slate-600">{manuscriptRiskScore.explanation}</p>
+          </div>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Category-specific integrity risks</h2>
+          <p className="mt-1 text-sm text-slate-600">Generic category-level risks only. ScholaSeal does not invent discipline-specific facts or journal rules.</p>
+        </CardHeader>
+        <CardBody>
+          <div className="grid gap-3 md:grid-cols-2">
+            {researchCategoryProfile.commonIntegrityRisks.map((risk) => (
+              <div key={risk} className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-950">
+                {risk}
+              </div>
+            ))}
+          </div>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Reviewer-style category checks</h2>
+        </CardHeader>
+        <CardBody>
+          <div className="grid gap-3">
+            {researchCategoryProfile.reviewerStyleChecks.map((check) => (
+              <div key={check} className="flex gap-3 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm leading-6 text-slate-700">
+                <CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-mineral" />
+                {check}
+              </div>
+            ))}
           </div>
         </CardBody>
       </Card>
@@ -4419,6 +4608,115 @@ function ExportPackPanel({ pack, onPreview, onPrint, onCopy }: { pack?: Research
   );
 }
 
+function SealReportPanel({
+  project,
+  researchCategoryProfile,
+  manuscriptRiskScore,
+  evidenceItems,
+  checklistItems,
+  auditEvents
+}: {
+  project: ManuscriptProject;
+  researchCategoryProfile: ReturnType<typeof getResearchCategoryProfile>;
+  manuscriptRiskScore: ManuscriptRiskScore;
+  evidenceItems: EvidenceItem[];
+  checklistItems: ChecklistItem[];
+  auditEvents: AuditLogEvent[];
+}) {
+  const unsupportedClaims = evidenceItems.filter((item) => item.claim.trim() && item.evidenceStrength === "Unsupported");
+  const missingCompliance = checklistItems.filter((item) => item.status === "Missing");
+  const authorVerifiedRows = evidenceItems.filter((item) => item.claim.trim() && !item.needsAuthorReview).length;
+  const totalClaimRows = evidenceItems.filter((item) => item.claim.trim()).length;
+
+  return (
+    <div className="grid gap-5">
+      <Notice title="Seal Report foundation" tone="warning">
+        Seal Report is an export-ready manuscript readiness report foundation. It is not a guarantee of publication, peer-review acceptance, journal compliance, or scientific validity.
+      </Notice>
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h2 className="flex items-center gap-2 text-xl font-semibold"><FileArchive className="h-5 w-5 text-mineral" /> Seal Report</h2>
+              <p className="mt-1 text-sm text-slate-600">Prepared for future export workflows. Current MVP view summarizes project details, CiteTrace evidence status, Claim Audit signals, JournalFit checklist gaps, and audit activity.</p>
+            </div>
+            <Badge tone={riskLevelTone(manuscriptRiskScore.level)}>{manuscriptRiskScore.level} risk</Badge>
+          </div>
+        </CardHeader>
+        <CardBody>
+          <div className="grid gap-3 sm:grid-cols-4">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+              <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Risk score</p>
+              <p className="mt-2 text-2xl font-semibold text-ink">{manuscriptRiskScore.score}/100</p>
+            </div>
+            <SeverityMetric label="Evidence rows" value={evidenceItems.length} tone="neutral" />
+            <SeverityMetric label="Unsupported claims" value={unsupportedClaims.length} tone={unsupportedClaims.length > 0 ? "danger" : "neutral"} />
+            <SeverityMetric label="Missing compliance" value={missingCompliance.length} tone={missingCompliance.length > 0 ? "warn" : "neutral"} />
+          </div>
+        </CardBody>
+      </Card>
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <SummaryBlock title="Project details">
+          <div>Title: {project.title}</div>
+          <div>Research category: {researchCategoryProfile.name}</div>
+          <div>Article type: {project.articleType}</div>
+          <div>Target journal: {project.targetJournal}</div>
+          <div>Status: {project.status}</div>
+        </SummaryBlock>
+        <SummaryBlock title="Author verification status">
+          <div>Author-verified claim rows: {authorVerifiedRows} of {totalClaimRows}</div>
+          <div>Rows needing review: {evidenceItems.filter((item) => item.needsAuthorReview).length}</div>
+          <div>Audit events: {auditEvents.length}</div>
+          <div>Last audit event: {auditEvents[0]?.createdAt ? formatDate(auditEvents[0].createdAt) : "No audit events"}</div>
+        </SummaryBlock>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <h2 className="text-xl font-semibold">Manuscript Risk Score factors</h2>
+          <p className="mt-1 text-sm text-slate-600">{manuscriptRiskScore.explanation}</p>
+        </CardHeader>
+        <CardBody>
+          {manuscriptRiskScore.factors.length === 0 ? (
+            <EmptyState title="No deterministic risk factors found" description="Author verification and journal guideline review are still required." />
+          ) : (
+            <div className="grid gap-3">
+              {manuscriptRiskScore.factors.map((factor) => (
+                <div key={factor.id} className="rounded-md border border-slate-200 bg-slate-50 p-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge tone="warn">{factor.count} issue(s)</Badge>
+                    <h3 className="font-semibold text-ink">{factor.label}</h3>
+                  </div>
+                  <p className="mt-2 text-sm text-slate-600">{factor.explanation}</p>
+                  <p className="mt-2 text-sm font-medium text-ink">{factor.recommendedAction}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardBody>
+      </Card>
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <SummaryBlock title="Unsupported claims">
+          {unsupportedClaims.length === 0 ? (
+            <div>No unsupported claim rows with claim text are currently present.</div>
+          ) : unsupportedClaims.map((item) => (
+            <div key={item.id}>- {item.claim}</div>
+          ))}
+        </SummaryBlock>
+        <SummaryBlock title="Missing JournalFit checklist items">
+          {missingCompliance.length === 0 ? (
+            <div>No checklist items are currently marked Missing.</div>
+          ) : missingCompliance.map((item) => (
+            <div key={item.id}>- {item.requirementName}: {item.recommendedAction}</div>
+          ))}
+        </SummaryBlock>
+      </div>
+    </div>
+  );
+}
+
 function ExportPackPrintView({ pack }: { pack: ResearchIntegrityExportPack }) {
   return (
     <div className="export-pack-print rounded-lg border border-slate-200 bg-white p-6 shadow-panel">
@@ -4564,6 +4862,12 @@ function ExportPackPrintView({ pack }: { pack: ResearchIntegrityExportPack }) {
 function riskTone(severity: IssueSeverity): "danger" | "warn" | "neutral" {
   if (severity === "Critical" || severity === "High") return "danger";
   if (severity === "Medium") return "warn";
+  return "neutral";
+}
+
+function riskLevelTone(level: ManuscriptRiskScore["level"]): "danger" | "warn" | "neutral" {
+  if (level === "Critical" || level === "High") return "danger";
+  if (level === "Medium") return "warn";
   return "neutral";
 }
 

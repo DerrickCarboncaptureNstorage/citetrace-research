@@ -291,6 +291,7 @@ export function mapProject(row: ProjectRow): ManuscriptProject {
     id: row.id,
     userId: row.user_id ?? undefined,
     title: row.title,
+    researchCategory: row.research_field,
     researchField: row.research_field,
     articleType: row.article_type,
     abstractOrIdea: row.abstract_or_idea ?? "",

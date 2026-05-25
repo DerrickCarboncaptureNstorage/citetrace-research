@@ -29,7 +29,7 @@ export default async function ProjectWorkspacePage({ params }: { params: Promise
         <PageHeader
           eyebrow="Project workspace"
           title={project.title}
-          description={`Evidence matrix, field-aware source workflows, journal checklist, manuscript sections, deterministic integrity checks, and audit trail for author-reviewed preparation. Target journal: ${project.targetJournal}. Journal rules require author confirmation against the current journal guide before submission.`}
+          description={`Claim Audit, CiteTrace evidence traceability, JournalFit compliance checks, Seal Report readiness, and deterministic integrity review for author-reviewed preparation. Target journal: ${project.targetJournal}. Journal rules require author confirmation against the current journal guide before submission.`}
         />
         <div className="mt-5">
           <WorkspaceClient

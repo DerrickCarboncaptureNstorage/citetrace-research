@@ -5,6 +5,7 @@
   "description": "Research integrity, evidence traceability, and journal compliance in one manuscript workspace.",
   "scripts": {
     "dev": "next dev",
+    "dev:supabase": "powershell -ExecutionPolicy Bypass -File scripts/dev-supabase.ps1",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",

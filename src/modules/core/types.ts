@@ -131,6 +131,7 @@ export type ManuscriptProject = {
   id: string;
   userId?: string;
   title: string;
+  researchCategory?: string;
   researchField: string;
   articleType: string;
   abstractOrIdea: string;
@@ -264,6 +265,19 @@ export type ResearchFieldProfile = {
   ethicsComplianceConsiderations: string[];
   recommendedManuscriptStructureNotes: string[];
   fieldSpecificIntegrityChecks: string[];
+};
+
+export type ResearchCategoryProfile = {
+  id: string;
+  name: string;
+  description: string;
+  commonArticleTypes: string[];
+  typicalManuscriptSections: string[];
+  commonEvidenceTypes: string[];
+  commonIntegrityRisks: string[];
+  commonJournalComplianceConcerns: string[];
+  reviewerStyleChecks: string[];
+  recommendedAuthorWarnings: string[];
 };
 
 export type EvidenceProposal = {

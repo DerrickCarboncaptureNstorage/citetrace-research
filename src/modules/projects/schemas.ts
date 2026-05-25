@@ -2,7 +2,8 @@ import { z } from "zod";
 
 export const newProjectSchema = z.object({
   title: z.string().min(8, "Use a clear manuscript title."),
-  researchField: z.string().min(2, "Select or enter a research field."),
+  researchCategory: z.string().min(2, "Select a research category."),
+  researchField: z.string().optional(),
   articleType: z.string().min(2, "Article type is required."),
   targetJournal: z.string().min(2, "Target journal is required."),
   selectedJournalId: z.string().optional(),

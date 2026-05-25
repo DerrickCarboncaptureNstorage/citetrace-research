@@ -209,6 +209,7 @@ export async function createProjectAction(input: NewProjectInput): Promise<Persi
   const manualJournal = input.manualTargetJournal?.trim();
   const targetJournal = selectedJournal?.name ?? manualJournal ?? input.targetJournal;
   const profile = selectedJournal ? journalRecordToProfile(selectedJournal) : journalProfiles.find((item) => item.name === input.targetJournal) ?? journalProfiles[2];
+  const researchCategory = input.researchCategory || input.researchField || "Health & Medical Sciences";
 
   if (!supabase || !userId) {
     return { ok: false, mode: "mock", message };
@@ -220,7 +221,7 @@ export async function createProjectAction(input: NewProjectInput): Promise<Persi
     .insert({
       user_id: userId,
       title: input.title,
-      research_field: input.researchField,
+      research_field: researchCategory,
       article_type: input.articleType,
       abstract_or_idea: input.objective,
       target_journal: targetJournal,
@@ -232,6 +233,7 @@ export async function createProjectAction(input: NewProjectInput): Promise<Persi
         author_notes: input.authorNotes ?? "",
         uploaded_source_availability: input.uploadedSourceAvailability,
         data_availability: input.dataAvailability,
+        research_category: researchCategory,
         manual_target_journal: manualJournal ?? null,
         selected_journal_name: selectedJournal?.name ?? null,
         journal_rules_author_confirmation_required: true

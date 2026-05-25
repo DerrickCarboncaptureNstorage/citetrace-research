@@ -6,16 +6,16 @@ import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { MetricCard, PageHeader, SectionCard } from "@/components/ui/enterprise";
 import { Notice } from "@/components/ui/notice";
-import { researchFieldProfiles } from "@/modules/fields/profiles";
+import { researchCategoryProfiles } from "@/modules/categories/profiles";
 
 const platformPillars = [
   {
     title: "Evidence traceability",
-    body: "Map major claims to source metadata, evidence excerpts, DOI or URL fields, retrieval context, and author verification status.",
+    body: "CiteTrace maps major claims to source metadata, evidence excerpts, DOI or URL fields, retrieval context, and author verification status.",
     icon: FileSearch
   },
   {
-    title: "Journal compliance",
+    title: "JournalFit compliance",
     body: "Track disclosure, data availability, declaration, reference, figure, table, ethics, and supplementary material requirements from structured profiles.",
     icon: Landmark
   },
@@ -25,8 +25,8 @@ const platformPillars = [
     icon: ShieldCheck
   },
   {
-    title: "Research integrity export pack",
-    body: "Prepare an audit-ready support document for supervisors, co-authors, journal preparation, and integrity review.",
+    title: "Seal Report readiness",
+    body: "Prepare an export-ready manuscript assurance report for supervisors, co-authors, journal preparation, and integrity review.",
     icon: FileArchive
   }
 ] as const;
@@ -34,8 +34,8 @@ const platformPillars = [
 const differentiators = [
   "Deterministic guidance is clearly labelled.",
   "No fake citations, sources, DOIs, journal rules, or research claims.",
-  "All-discipline field profiles support broad research workflows.",
-  "Evidence Passport and Export Pack preserve audit context."
+  "Universal research categories support broad manuscript workflows from the start.",
+  "Claim Audit, JournalFit, CiteTrace, and Seal Report preserve audit context."
 ] as const;
 
 export default function HomePage() {
@@ -51,23 +51,23 @@ export default function HomePage() {
                 <h1 className="text-4xl font-semibold leading-tight tracking-normal text-ink sm:text-5xl md:text-6xl">ScholaSeal</h1>
               </div>
               <p className="mt-6 max-w-2xl text-lg leading-8 text-slate-700">
-                Research integrity, evidence traceability, and journal compliance in one manuscript workspace.
+                Research integrity, evidence traceability, and journal compliance for every discipline.
               </p>
               <p className="mt-4 max-w-2xl text-sm leading-6 text-slate-600">
-                Prepare evidence-backed manuscripts across STEM, medicine, social sciences, humanities, business, engineering, environmental research, computer science, and earth sciences with author-reviewed AI assistance.
+                Submit stronger research with evidence you can defend. Check unsupported claims, weak citations, missing journal requirements, AI-use disclosure gaps, and evidence traceability before submission.
               </p>
               <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-                <ButtonLink href="/dashboard" className="w-full sm:w-auto">
-                  Open dashboard <ArrowRight className="h-4 w-4" />
+                <ButtonLink href="/dashboard/new" className="w-full sm:w-auto">
+                  Run a Free Manuscript Risk Check <ArrowRight className="h-4 w-4" />
                 </ButtonLink>
-                <ButtonLink href="/dashboard/new" variant="secondary" className="w-full sm:w-auto">
-                  Create manuscript project
+                <ButtonLink href="/dashboard" variant="secondary" className="w-full sm:w-auto">
+                  Build an Evidence Matrix
                 </ButtonLink>
               </div>
               <div className="mt-8 grid max-w-3xl gap-3 sm:grid-cols-3">
                 <MetricCard label="Trace" value="Claims" detail="Every claim should be checked against its source." icon={FileSearch} tone="info" />
                 <MetricCard label="Review" value="Human" detail="Author verification required before submission." icon={ShieldCheck} tone="good" />
-                <MetricCard label="Export" value="Audit" detail="Evidence Passport and Export Pack workflows." icon={FileArchive} tone="neutral" />
+                <MetricCard label="Report" value="Seal" detail="Export-ready readiness report foundation." icon={FileArchive} tone="neutral" />
               </div>
             </div>
             <HeroWorkspaceVisual />
@@ -77,8 +77,8 @@ export default function HomePage() {
         <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-16">
           <PageHeader
             eyebrow="Enterprise manuscript assurance"
-            title="One workspace for evidence, compliance, and responsible AI review"
-            description="ScholaSeal organizes manuscript preparation around traceability instead of automation. It helps authors see what is supported, what needs review, and what must be disclosed."
+              title="One workspace for evidence, compliance, and responsible AI review"
+              description="ScholaSeal organizes manuscript assurance around traceability instead of automation. It helps authors see what is supported, what needs review, and what must be disclosed."
           />
           <div className="mt-8 grid gap-5 md:grid-cols-2">
             {platformPillars.map((pillar) => (
@@ -102,12 +102,12 @@ export default function HomePage() {
               </div>
             </SectionCard>
             <SectionCard
-              title="Field-aware, not field-limited"
-              description="Starter profiles help frame expected evidence types, reproducibility checks, ethics considerations, and manuscript risks across disciplines."
+              title="Category-aware, not field-limited"
+              description="Universal starter categories help frame evidence types, reviewer-style checks, compliance concerns, author warnings, and manuscript risks across disciplines. Specialist discipline packs can expand later."
               icon={Database}
             >
               <div className="flex flex-wrap gap-2">
-                {researchFieldProfiles.map((profile) => <Badge key={profile.id} tone="neutral">{profile.name}</Badge>)}
+                {researchCategoryProfiles.map((profile) => <Badge key={profile.id} tone="neutral">{profile.name}</Badge>)}
               </div>
               <Notice title="Research integrity boundary" tone="safety" className="mt-5">
                 ScholaSeal supports research workflows, but authors remain responsible for source verification, disclosure, journal compliance, and final submission decisions.
@@ -117,9 +117,9 @@ export default function HomePage() {
 
           <div className="mt-10 grid gap-5 md:grid-cols-3">
             {[
-              ["Evidence Matrix", "Manually review claims, source metadata, excerpts, strength, claim type, and verification status.", FileCheck2],
-              ["Journal Checklist", "Evaluate structured starter journal profiles without inventing journal rules.", ClipboardCheck],
-              ["Drafting Agent", "Refuses to draft without approved evidence and marks outputs as author-review draft text.", ShieldCheck]
+              ["Claim Audit", "Highlight unsupported claims, weak evidence, missing source metadata, and recommended fixes.", FileCheck2],
+              ["JournalFit", "Evaluate structured starter journal profiles without inventing journal rules.", ClipboardCheck],
+              ["Responsible AI", "Require author verification and disclosure-aware workflows without authorship replacement.", ShieldCheck]
             ].map(([title, body, Icon]) => (
               <SectionCard key={String(title)} title={String(title)} description={String(body)} icon={Icon as typeof ShieldCheck} />
             ))}

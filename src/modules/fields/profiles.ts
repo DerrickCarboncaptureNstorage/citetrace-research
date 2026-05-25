@@ -1,4 +1,5 @@
 import type { ResearchFieldProfile } from "@/modules/core/types";
+import { researchCategoryProfiles } from "@/modules/categories/profiles";
 
 export const researchFieldProfiles: ResearchFieldProfile[] = [
   {
@@ -94,5 +95,24 @@ export const researchFieldProfiles: ResearchFieldProfile[] = [
 ];
 
 export function getResearchFieldProfile(profileNameOrId: string) {
-  return researchFieldProfiles.find((profile) => profile.id === profileNameOrId || profile.name === profileNameOrId) ?? researchFieldProfiles[0];
+  const fieldProfile = researchFieldProfiles.find((profile) => profile.id === profileNameOrId || profile.name === profileNameOrId);
+  if (fieldProfile) {
+    return fieldProfile;
+  }
+
+  const category = researchCategoryProfiles.find((profile) => profile.id === profileNameOrId || profile.name === profileNameOrId);
+  if (!category) {
+    return researchFieldProfiles[0];
+  }
+
+  return {
+    id: category.id,
+    name: category.name,
+    expectedEvidenceTypes: category.commonEvidenceTypes,
+    commonManuscriptRisks: category.commonIntegrityRisks,
+    reproducibilityChecks: category.reviewerStyleChecks,
+    ethicsComplianceConsiderations: category.commonJournalComplianceConcerns,
+    recommendedManuscriptStructureNotes: category.typicalManuscriptSections,
+    fieldSpecificIntegrityChecks: category.commonIntegrityRisks
+  };
 }

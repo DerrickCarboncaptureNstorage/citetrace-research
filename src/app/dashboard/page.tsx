@@ -29,7 +29,7 @@ export default async function DashboardPage() {
         <PageHeader
           eyebrow="Manuscript command center"
           title="Research integrity dashboard"
-          description="Create and review evidence-traceable manuscript workspaces for researchers across disciplines. Supabase is used when configured, with safe demo fallback otherwise."
+          description="Create and review evidence-traceable manuscript workspaces for every discipline. Supabase is used when configured, with safe demo fallback otherwise."
           actions={(
             <ButtonLink href="/dashboard/new" className="w-full sm:w-auto">
               <FilePlus2 className="h-4 w-4" />
@@ -84,7 +84,7 @@ export default async function DashboardPage() {
                   </CardHeader>
                   <CardBody>
                     <div className="grid gap-2.5 text-sm text-slate-700">
-                      <div><span className="font-medium text-ink">Field:</span> {project.researchField}</div>
+                      <div><span className="font-medium text-ink">Research category:</span> {project.researchCategory ?? project.researchField}</div>
                       <div><span className="font-medium text-ink">Article type:</span> {project.articleType}</div>
                       <div><span className="font-medium text-ink">Target journal:</span> {project.targetJournal}</div>
                       <div className="flex flex-wrap gap-2">{project.keywords.map((keyword) => <Badge key={keyword}>{keyword}</Badge>)}</div>

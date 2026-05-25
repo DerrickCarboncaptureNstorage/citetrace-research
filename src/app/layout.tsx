@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "ScholaSeal",
-  description: "Research integrity, evidence traceability, and journal compliance in one manuscript workspace."
+  description: "Research integrity, evidence traceability, and journal compliance for every discipline."
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

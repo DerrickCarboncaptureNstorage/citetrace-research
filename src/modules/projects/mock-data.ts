@@ -6,7 +6,8 @@ export const mockProjects: ManuscriptProject[] = [
   {
     id: "project-ccus-basalt",
     title: "Mineral trapping considerations for basalt-hosted CO₂ storage",
-    researchField: "Geoscience / Earth Sciences",
+    researchCategory: "Environmental & Earth Sciences",
+    researchField: "Environmental & Earth Sciences",
     articleType: "Review article",
     abstractOrIdea: "Author-supplied concept for a traceable review of monitoring and mineral trapping evidence.",
     targetJournal: "Elsevier-style journal",
@@ -17,14 +18,15 @@ export const mockProjects: ManuscriptProject[] = [
     updatedAt: now
   },
   {
-    id: "project-energy-transition",
-    title: "Evidence requirements for regional energy-transition scenario studies",
-    researchField: "Environmental Science",
+    id: "project-health-intervention",
+    title: "Evidence requirements for community health intervention manuscripts",
+    researchCategory: "Health & Medical Sciences",
+    researchField: "Health & Medical Sciences",
     articleType: "Research article",
-    abstractOrIdea: "Initial project shell awaiting author-uploaded datasets and literature.",
+    abstractOrIdea: "Initial project shell awaiting author-uploaded study notes, datasets, and verified literature.",
     targetJournal: "Generic academic journal",
     journalProfileId: "generic-academic",
-    keywords: ["energy systems", "scenario analysis", "policy"],
+    keywords: ["health research", "intervention", "methods"],
     status: "Planning",
     createdAt: "2026-05-03T14:30:00.000Z",
     updatedAt: "2026-05-04T08:45:00.000Z"

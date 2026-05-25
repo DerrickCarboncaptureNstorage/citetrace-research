@@ -1,10 +1,20 @@
 # ScholaSeal
 
-ScholaSeal is a standalone SaaS MVP for evidence-traceable, journal-specific research integrity and manuscript preparation workflows for researchers across all disciplines.
+ScholaSeal is a standalone SaaS MVP for evidence-traceable, journal-specific research integrity and manuscript assurance workflows for researchers across all disciplines.
 
-Positioning: **Research integrity, evidence traceability, and journal compliance in one manuscript workspace.**
+Positioning: **Research integrity, evidence traceability, and journal compliance for every discipline.**
 
 This is not an academic cheating tool, AI detector bypass tool, or automated paper submission system. The product emphasizes author responsibility, citation traceability, source verification, disclosure, and journal compliance.
+
+## Brand Architecture
+
+- **ScholaSeal** is the main universal research integrity and manuscript assurance platform.
+- **CiteTrace** is the internal evidence traceability engine.
+- **Claim Audit** is the manuscript claim-checking workflow for unsupported claims, weak evidence, and missing source metadata.
+- **JournalFit** is the journal compliance and fit checker.
+- **Seal Report** is the exportable manuscript readiness report foundation.
+
+ScholaSeal supports universal category-level workflows from the start. Specialist discipline packs can be expanded later without narrowing the platform to one field.
 
 ## Tech Stack
 
@@ -16,7 +26,7 @@ This is not an academic cheating tool, AI detector bypass tool, or automated pap
 - Supabase client setup, SQL migrations, and RLS-ready schema
 - Vitest for focused service tests
 - Modular monolith structure designed for later service extraction
-- Starter research field profiles for field-aware manuscript workflows
+- Universal research category profiles for manuscript assurance workflows
 
 ## Local Setup
 
@@ -26,6 +36,16 @@ npm run dev
 ```
 
 Open `http://localhost:3000`.
+
+On Windows, if local Supabase calls fail with a Node TLS error such as `UNABLE_TO_VERIFY_LEAF_SIGNATURE`, run the Supabase-aware helper instead:
+
+```powershell
+npm run dev:supabase
+```
+
+The helper in `scripts/dev-supabase.ps1` reads `NEXT_PUBLIC_SUPABASE_URL`, creates a local certificate-chain bundle at `.cache/supabase-ca-chain.pem`, sets `NODE_EXTRA_CA_CERTS` for the Next.js process, and starts the app on `http://localhost:3000`. This keeps TLS verification enabled. Do not use `NODE_TLS_REJECT_UNAUTHORIZED=0`.
+
+The helper is intended to be run from a normal Windows PowerShell terminal. In the Codex shell, long-running `next dev` sessions may appear to hang because the shell command runner captures the process and times out; that is a tooling/runtime behavior, not an application code path. Use a normal terminal for interactive development, or run the verification commands below for non-interactive checks.
 
 Build and verification commands:
 
@@ -53,6 +73,56 @@ OPENAI_DRAFTING_MODEL=
 ```
 
 Do not commit real secrets. `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` are required for production Supabase Auth and persistence. If either value is missing, ScholaSeal intentionally runs in safe demo fallback mode with visible notices. `OPENAI_API_KEY` and `OPENAI_DRAFTING_MODEL` are optional; without them, provider-backed drafting is not enabled and the app does not fake manuscript text.
+
+## Universal Research Categories
+
+The MVP includes structured starter profiles for:
+
+- Health & Medical Sciences
+- Engineering & Technology
+- Environmental & Earth Sciences
+- Energy & Climate Research
+- Computer Science & AI
+- Life Sciences
+- Physical Sciences
+- Social Sciences
+- Business & Management
+- Education
+- Law, Policy & Governance
+- Humanities
+
+Each category stores generic guidance for article types, typical manuscript sections, evidence types, integrity risks, journal compliance concerns, reviewer-style checks, and author warnings. These are category-level workflow prompts only; they do not create scientific facts, journal rules, sources, citations, or manuscript claims.
+
+## Pricing-Ready Structure
+
+The codebase includes placeholder plan constants for future billing:
+
+- Free
+- Researcher Pro
+- Team
+- Institution
+
+No Stripe or payment integration is implemented yet. Feature gate constants are prepared for future limits on project count, evidence rows, Claim Audits, Seal Report export, RAG runs, and team collaboration.
+
+### Local Supabase TLS Troubleshooting
+
+Some Windows Node runtimes do not automatically trust the same certificate chain that Windows PowerShell trusts. When that happens, direct Supabase checks from PowerShell can succeed while server-side Next.js or Supabase JavaScript client calls fail with `fetch failed` and `UNABLE_TO_VERIFY_LEAF_SIGNATURE`.
+
+Use:
+
+```powershell
+npm run dev:supabase
+```
+
+The script does not store secrets, does not modify `.env.local`, and does not disable TLS verification. It only writes an ignored local CA bundle under `.cache/` and exposes that bundle to Node through `NODE_EXTRA_CA_CERTS`.
+
+If Supabase still fails locally:
+
+- confirm `.env.local` contains `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+- confirm the Supabase project is active and migrations have been applied
+- confirm the `source-documents` Storage bucket and policies exist for upload workflows
+- delete `.cache/supabase-ca-chain.pem` and rerun `npm run dev:supabase` to refresh the certificate chain
+- avoid using an outdated global Node install; the helper prefers the bundled Node runtime under `.tools` when present
 
 ## Deployment
 
@@ -450,9 +520,9 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 
 - Enterprise-grade landing page with research integrity language
 - Dashboard with Supabase-backed project loading and demo fallback
-- Validated new project form with research field profile selection and authenticated Supabase persistence
+- Validated new project form with required Research Category selection and authenticated Supabase persistence
 - Journal profile templates for Elsevier-style, Springer Nature-style, and generic academic journals
-- Project workspace with grouped enterprise navigation across Overview, Manuscript Sections, Source Library, RAG Pipeline, Evidence Agent, Drafting Agent, AI Disclosure, Journal Compliance, Journal Checklist, Evidence Matrix, Data Validator, Contradictions, Reproducibility, Integrity Review, Reviewer Risk, Rejection Risk, Evidence Passport, Export Pack, and Audit Log
+- Project workspace with grouped enterprise navigation across Overview, Manuscript Sections, Source Library, RAG Pipeline, Evidence Agent, Drafting Agent, AI Disclosure, Journal Compliance, Journal Checklist, Evidence Matrix, Claim Audit, Data Validator, Contradictions, Reproducibility, Integrity Review, Reviewer Risk, Rejection Risk, Evidence Passport, Export Pack, Seal Report, and Audit Log
 - Editable evidence matrix with authenticated Supabase save action and local fallback when env vars are absent
 - Editable section-based manuscript editor with authenticated Supabase save action and local fallback when env vars are absent
 - Source Library tab with manual source metadata, real text/CSV/Markdown ingestion, PDF registration boundary, and chunk viewer
@@ -473,7 +543,8 @@ This is a modular monolith first. Ingestion, retrieval, agents, evaluation, and 
 - Data-to-Claim Validator with deterministic claim/data traceability checks and Supabase persistence
 - Contradictory Evidence Finder with deterministic weak-support, overclaiming, cautionary-language, source-diversity, and limitations-balance checks
 - Journal Rejection Risk Map with deterministic pre-submission risk scoring, module labels, and recommended author actions
-- Starter research field profiles for field-aware evidence and manuscript review setup
+- Universal research category profiles for field-aware evidence and manuscript review setup
+- Manuscript Risk Score, Claim Audit workflow, and Seal Report foundation for business-critical manuscript assurance
 - Deterministic integrity review that flags unsupported evidence, missing identifiers, weak evidence, empty sections, missing required statements, missing checklist items, and unapproved sections
 - Multi-agent TypeScript skeleton for LiteratureAgent, EvidenceAgent, DraftingAgent, IntegrityAgent, and JournalComplianceAgent
 
