@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { AlertTriangle, CalendarDays, CheckCircle2, FilePlus2, FolderOpen, Gauge, ShieldCheck } from "lucide-react";
+import { AlertTriangle, CalendarDays, CheckCircle2, FileCheck2, FilePlus2, FolderOpen, Gauge, ShieldCheck } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
 import { SafetyBanner } from "@/components/safety-banner";
 import { Badge } from "@/components/ui/badge";
@@ -8,14 +8,18 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MetricCard, PageHeader } from "@/components/ui/enterprise";
 import { Notice } from "@/components/ui/notice";
+import { getCurrentUser, isSupabaseConfigured } from "@/lib/supabase/server";
 import { formatDate } from "@/lib/utils";
-import { requireUserOrDemo } from "@/modules/auth/guards";
 import { listProjects } from "@/modules/persistence/projects-repository";
 
 export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
-  await requireUserOrDemo("/dashboard");
+  const { user } = await getCurrentUser();
+  if (isSupabaseConfigured() && !user) {
+    return <SignedOutDashboardPrompt />;
+  }
+
   const projectsResult = await listProjects();
   const projects = projectsResult.data;
   const draftingCount = projects.filter((project) => project.status === "Drafting").length;
@@ -51,6 +55,48 @@ export default async function DashboardPage() {
         <Notice title="Journal rules require author confirmation" tone="warning" className="mt-3">
           Target journals shown on project cards may come from Journal Finder starter records or manual entry. Always verify current author guidelines before submission.
         </Notice>
+
+        <section className="mt-6 grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
+          <Card className="overflow-hidden border-mineral/30">
+            <CardHeader>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <Badge tone="info">First-user workflow</Badge>
+                  <h2 className="mt-2 text-xl font-semibold text-ink">Run a Free Manuscript Risk Check</h2>
+                  <p className="mt-1 text-sm leading-6 text-slate-600">
+                    Start with a category, article type, and target journal. Then add evidence rows, run Claim Audit, review JournalFit checklist gaps, and prepare a Seal Report.
+                  </p>
+                </div>
+                <ButtonLink href="/dashboard/new" className="w-full sm:w-auto">
+                  <FileCheck2 className="h-4 w-4" />
+                  Start risk check
+                </ButtonLink>
+              </div>
+            </CardHeader>
+            <CardBody>
+              <div className="grid gap-3 sm:grid-cols-4">
+                {["Category", "Evidence Matrix", "Claim Audit", "Seal Report"].map((step, index) => (
+                  <div key={step} className="rounded-md border border-slate-200 bg-slate-50 p-3">
+                    <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Step {index + 1}</span>
+                    <p className="mt-1 font-semibold text-ink">{step}</p>
+                  </div>
+                ))}
+              </div>
+            </CardBody>
+          </Card>
+          <Card>
+            <CardHeader>
+              <h2 className="text-xl font-semibold text-ink">Trust guardrails</h2>
+            </CardHeader>
+            <CardBody>
+              <div className="flex flex-wrap gap-2">
+                {["Author verification required", "No fake citations", "No unsupported claims", "AI-assisted support only", "No publication guarantee"].map((item) => (
+                  <Badge key={item} tone={item === "No publication guarantee" ? "warn" : "neutral"}>{item}</Badge>
+                ))}
+              </div>
+            </CardBody>
+          </Card>
+        </section>
 
         <section className="mt-6">
           <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
@@ -109,6 +155,62 @@ export default async function DashboardPage() {
             </div>
           )}
         </section>
+      </main>
+    </AppShell>
+  );
+}
+
+function SignedOutDashboardPrompt() {
+  return (
+    <AppShell>
+      <SafetyBanner />
+      <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14">
+        <PageHeader
+          eyebrow="Save-gated dashboard"
+          title="Explore ScholaSeal before signing in"
+          description="You can run the free deterministic risk check and inspect a demo workspace publicly. Sign-in is required when you want to save real projects, edit persistent evidence rows, export Seal Reports, or use team workflows."
+        />
+        <div className="mt-6 grid gap-4 md:grid-cols-3">
+          <Card className="border-mineral/30">
+            <CardHeader>
+              <h2 className="text-lg font-semibold text-ink">Run Free Risk Check</h2>
+            </CardHeader>
+            <CardBody>
+              <p className="text-sm leading-6 text-slate-600">Paste a title, abstract, and optional excerpt to see deterministic manuscript preparation risks.</p>
+              <ButtonLink href="/risk-check" className="mt-4 w-full">
+                <FileCheck2 className="h-4 w-4" />
+                Run Free Risk Check
+              </ButtonLink>
+            </CardBody>
+          </Card>
+          <Card>
+            <CardHeader>
+              <h2 className="text-lg font-semibold text-ink">View Demo Workspace</h2>
+            </CardHeader>
+            <CardBody>
+              <p className="text-sm leading-6 text-slate-600">Inspect Evidence Matrix, Claim Audit, JournalFit checklist, Integrity Review, Audit Log, and Seal Report.</p>
+              <ButtonLink href="/demo" variant="secondary" className="mt-4 w-full">
+                <FolderOpen className="h-4 w-4" />
+                View Demo Workspace
+              </ButtonLink>
+            </CardBody>
+          </Card>
+          <Card>
+            <CardHeader>
+              <h2 className="text-lg font-semibold text-ink">Sign Up to Save Projects</h2>
+            </CardHeader>
+            <CardBody>
+              <p className="text-sm leading-6 text-slate-600">Create an account when you are ready to persist project data, audit trails, and report exports.</p>
+              <ButtonLink href="/auth/sign-up" variant="secondary" className="mt-4 w-full">
+                <ShieldCheck className="h-4 w-4" />
+                Sign Up to Save Projects
+              </ButtonLink>
+            </CardBody>
+          </Card>
+        </div>
+        <Notice title="Trust guardrails" tone="safety" className="mt-6">
+          Author verification required. No fake citations. No unsupported claims. AI-assisted support, not authorship replacement. ScholaSeal does not guarantee publication or peer-review acceptance.
+        </Notice>
       </main>
     </AppShell>
   );

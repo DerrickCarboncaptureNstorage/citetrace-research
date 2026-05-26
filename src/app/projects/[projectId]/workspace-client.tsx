@@ -724,6 +724,7 @@ export function WorkspaceClient({
       </Notice>
       <ProjectReadinessHeader
         project={project}
+        manuscriptRiskScore={manuscriptRiskScore}
         evidenceCoverage={evidenceCoverage}
         averageClaimRisk={claimRiskSummary.averageScore}
         complianceStatus={complianceReview?.status ?? (missingChecklistItems > 0 ? "Needs Review" : "Complete")}
@@ -792,6 +793,7 @@ export function WorkspaceClient({
 
 function ProjectReadinessHeader({
   project,
+  manuscriptRiskScore,
   evidenceCoverage,
   averageClaimRisk,
   complianceStatus,
@@ -799,6 +801,7 @@ function ProjectReadinessHeader({
   exportStatus
 }: {
   project: ManuscriptProject;
+  manuscriptRiskScore: ManuscriptRiskScore;
   evidenceCoverage: number;
   averageClaimRisk: number;
   complianceStatus: string;
@@ -813,14 +816,15 @@ function ProjectReadinessHeader({
             <Badge tone="info">Project readiness</Badge>
             <h2 className="mt-2 text-xl font-semibold text-ink sm:text-2xl">Readiness snapshot</h2>
             <p className="mt-1.5 max-w-3xl text-sm leading-6 text-slate-600">
-              {project.researchField} - {project.articleType} - {project.targetJournal}
+              {(project.researchCategory ?? project.researchField)} - {project.articleType} - {project.targetJournal}
             </p>
           </div>
           <Notice title="Author responsibility" tone="safety" className="lg:max-w-sm">
             Author verification required. ScholaSeal does not guarantee publication or peer-review acceptance.
           </Notice>
         </div>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
+          <MetricCard label="Manuscript risk" value={`${manuscriptRiskScore.score}/100`} detail={`${manuscriptRiskScore.level} deterministic risk.`} icon={AlertTriangle} tone={manuscriptRiskScore.level === "Critical" || manuscriptRiskScore.level === "High" ? "danger" : manuscriptRiskScore.level === "Medium" ? "warn" : "good"} />
           <MetricCard label="Evidence coverage" value={`${evidenceCoverage}%`} detail="Verified, non-unsupported evidence rows." icon={ShieldCheck} tone={evidenceCoverage >= 80 ? "good" : evidenceCoverage >= 40 ? "warn" : "info"} />
           <MetricCard label="Claim risk" value={averageClaimRisk} detail="Average deterministic claim risk score." icon={Gauge} tone={averageClaimRisk >= 70 ? "danger" : averageClaimRisk >= 40 ? "warn" : "good"} />
           <MetricCard label="Compliance" value={complianceStatus} detail="Journal profile review status." icon={ClipboardCheck} tone={complianceStatus === "Complete" ? "good" : "warn"} />
@@ -3086,6 +3090,7 @@ function ClaimAuditPanel({
 }) {
   const [severityFilter, setSeverityFilter] = useState<IssueSeverity | "All">("All");
   const visibleIssues = issues.filter((issue) => severityFilter === "All" || issue.severity === severityFilter);
+  const priorityIssues = [...issues].sort((a, b) => severityRank(b.severity) - severityRank(a.severity)).slice(0, 5);
   const unsupportedCount = evidenceItems.filter((item) => item.claim.trim() && item.evidenceStrength === "Unsupported").length;
   const weakCount = evidenceItems.filter((item) => item.claim.trim() && item.evidenceStrength === "Weak").length;
   const missingMetadataCount = evidenceItems.filter((item) => item.claim.trim() && (!item.doiOrUrl.trim() || !item.sourceTitle.trim() || !item.authors.trim() || !item.year.trim())).length;
@@ -3124,6 +3129,26 @@ function ClaimAuditPanel({
 
       <Card>
         <CardHeader>
+          <h2 className="text-xl font-semibold">Recommended fix queue</h2>
+          <p className="mt-1 text-sm text-slate-600">Resolve these first before relying on the manuscript claim set.</p>
+        </CardHeader>
+        <CardBody>
+          {priorityIssues.length === 0 ? (
+            <EmptyState title="No priority fixes detected" description="Claim Audit found no deterministic priority issues. Author verification is still required before submission." />
+          ) : (
+            <ol className="grid list-decimal gap-3 pl-5 text-sm leading-6 text-slate-700">
+              {priorityIssues.map((issue) => (
+                <li key={`priority-${issue.id}`}>
+                  <span className="font-semibold text-ink">{issue.issueTitle}:</span> {issue.recommendedFix}
+                </li>
+              ))}
+            </ol>
+          )}
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
           <h2 className="text-xl font-semibold">Claim-level issues</h2>
           <p className="mt-1 text-sm text-slate-600">Recommended fixes are based only on the current Evidence Matrix fields.</p>
         </CardHeader>
@@ -3133,7 +3158,7 @@ function ClaimAuditPanel({
           ) : (
             <div className="grid gap-3">
               {visibleIssues.sort((a, b) => severityRank(b.severity) - severityRank(a.severity)).map((issue) => (
-                <article key={issue.id} className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+                <article key={issue.id} className={cn("rounded-lg border p-4", issue.severity === "Critical" || issue.severity === "High" ? "border-red-200 bg-red-50/60" : issue.severity === "Medium" ? "border-amber-200 bg-amber-50/60" : "border-slate-200 bg-slate-50")}>
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div>
                       <h3 className="font-semibold text-ink">{issue.issueTitle}</h3>
@@ -4627,6 +4652,17 @@ function SealReportPanel({
   const missingCompliance = checklistItems.filter((item) => item.status === "Missing");
   const authorVerifiedRows = evidenceItems.filter((item) => item.claim.trim() && !item.needsAuthorReview).length;
   const totalClaimRows = evidenceItems.filter((item) => item.claim.trim()).length;
+  const reportSummary = [
+    `ScholaSeal Seal Report: ${project.title}`,
+    `Research category: ${researchCategoryProfile.name}`,
+    `Target journal: ${project.targetJournal}`,
+    `Manuscript Risk Score: ${manuscriptRiskScore.score}/100 (${manuscriptRiskScore.level})`,
+    `Evidence rows: ${evidenceItems.length}`,
+    `Unsupported claims: ${unsupportedClaims.length}`,
+    `Missing JournalFit checklist items: ${missingCompliance.length}`,
+    `Author-verified claim rows: ${authorVerifiedRows} of ${totalClaimRows}`,
+    "Author verification required. ScholaSeal does not guarantee publication or peer-review acceptance."
+  ].join("\n");
 
   return (
     <div className="grid gap-5">
@@ -4640,7 +4676,16 @@ function SealReportPanel({
               <h2 className="flex items-center gap-2 text-xl font-semibold"><FileArchive className="h-5 w-5 text-mineral" /> Seal Report</h2>
               <p className="mt-1 text-sm text-slate-600">Prepared for future export workflows. Current MVP view summarizes project details, CiteTrace evidence status, Claim Audit signals, JournalFit checklist gaps, and audit activity.</p>
             </div>
-            <Badge tone={riskLevelTone(manuscriptRiskScore.level)}>{manuscriptRiskScore.level} risk</Badge>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Button type="button" variant="secondary" onClick={() => navigator.clipboard?.writeText(reportSummary)} className="w-full sm:w-auto">
+                <Copy className="h-4 w-4" />
+                Copy summary
+              </Button>
+              <Button type="button" onClick={() => window.print()} className="w-full sm:w-auto">
+                <Printer className="h-4 w-4" />
+                Print / Save as PDF
+              </Button>
+            </div>
           </div>
         </CardHeader>
         <CardBody>
@@ -4655,6 +4700,31 @@ function SealReportPanel({
           </div>
         </CardBody>
       </Card>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-panel">
+        <div className="border-b border-slate-200 pb-5">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <Badge tone="info">Seal Report Preview</Badge>
+              <h2 className="mt-3 text-3xl font-semibold text-ink">{project.title}</h2>
+              <p className="mt-2 text-sm leading-6 text-slate-600">Research integrity support document for author, supervisor, co-author, team, or institutional review.</p>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-right">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Manuscript Risk Score</p>
+              <p className="mt-1 text-4xl font-semibold text-ink">{manuscriptRiskScore.score}</p>
+              <Badge tone={riskLevelTone(manuscriptRiskScore.level)}>{manuscriptRiskScore.level}</Badge>
+            </div>
+          </div>
+        </div>
+        <div className="mt-5 grid gap-4 md:grid-cols-3">
+          <ExportPrintMetric label="Research category" value={researchCategoryProfile.name} />
+          <ExportPrintMetric label="Target journal" value={project.targetJournal} />
+          <ExportPrintMetric label="Audit events" value={String(auditEvents.length)} />
+        </div>
+        <Notice title="Trust boundary" tone="safety" className="mt-5">
+          Author verification required. No fake citations. No unsupported claims. AI-assisted support, not authorship replacement. No publication guarantee.
+        </Notice>
+      </section>
 
       <div className="grid gap-5 lg:grid-cols-2">
         <SummaryBlock title="Project details">

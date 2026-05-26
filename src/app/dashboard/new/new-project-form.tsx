@@ -4,7 +4,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
-import { CheckCircle2 } from "lucide-react";
+import { CheckCircle2, FileCheck2, ShieldCheck } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
 import { Notice } from "@/components/ui/notice";
@@ -47,6 +48,21 @@ export function NewProjectForm({ journalRecords, journalNotice }: { journalRecor
   return (
     <Card>
       <CardBody>
+        <div className="mb-6 rounded-lg border border-cyan-200 bg-cyan-50 p-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <Badge tone="info">Free Manuscript Risk Check setup</Badge>
+              <h2 className="mt-2 text-xl font-semibold text-ink">Create the assurance workspace</h2>
+              <p className="mt-1 text-sm leading-6 text-slate-700">
+                ScholaSeal starts with project context only. It will not invent sources, citations, manuscript claims, or journal rules.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Badge tone="neutral"><ShieldCheck className="h-3.5 w-3.5" /> Author verified</Badge>
+              <Badge tone="neutral"><FileCheck2 className="h-3.5 w-3.5" /> Claim Audit ready</Badge>
+            </div>
+          </div>
+        </div>
         <Notice title="Author-owned project shell" tone="safety" className="mb-6">
           ScholaSeal will not generate sources or research claims here. Use this form to define the manuscript workspace that authors will later verify.
         </Notice>
@@ -83,7 +99,7 @@ export function NewProjectForm({ journalRecords, journalNotice }: { journalRecor
           })}
         >
           <Field label="Manuscript title" error={errors.title?.message}>
-            <input className={inputClass} {...register("title")} />
+            <input className={inputClass} placeholder="Use the working manuscript title or a clear project title" {...register("title")} />
           </Field>
           <div className="grid gap-5 md:grid-cols-2">
             <Field label="Research Category" error={errors.researchCategory?.message}>
